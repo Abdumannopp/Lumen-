@@ -5,12 +5,26 @@ import { logger } from "@/lib/logger";
 import { getServerEnv } from "@/lib/env";
 import { getProvider } from "@/lib/ai/providers";
 import { AIError, AITimeoutError } from "@/lib/ai/errors";
-import { jsonInstruction, parseStructuredOutput } from "@/lib/ai/structured-output";
-import { ProjectContextBuilder, countIncluded, renderAgentContext } from "@/lib/ai/context-builder";
-import type { Agent, AgentInput, AgentOutput, CompletionResponse } from "@/lib/ai/types";
+import {
+  jsonInstruction,
+  parseStructuredOutput,
+} from "@/lib/ai/structured-output";
+import {
+  ProjectContextBuilder,
+  countIncluded,
+  renderAgentContext,
+} from "@/lib/ai/context-builder";
+import type {
+  Agent,
+  AgentInput,
+  AgentOutput,
+  CompletionResponse,
+} from "@/lib/ai/types";
 import { estimateAttemptCost } from "@/lib/usage/pricing";
 import { claimRun, getAllowance, type QuotaClaim } from "@/lib/usage/quota";
-import { assertUnderCostCap } from "@/lib/usage/cost-cap";
+import { AiRateLimitError, assertUnderCostCap } from "@/lib/usage/cost-cap";
+import { rateLimitByWorkspace } from "@/lib/security/rate-limit";
+import { RATE_LIMITS } from "@/config/rate-limits";
 import { FAILED_RUNS_COUNT_AGAINST_QUOTA } from "@/config/usage";
 
 /**
@@ -138,10 +152,23 @@ export async function runAgent<TPayload, TResult>(
   // callers report as "you are out of allowance" rather than as a failure.
   // The spending safeguard is checked first: a refusal there claims nothing.
   if (options.workspaceId) {
-    await assertUnderCostCap(options.workspaceId, await getAllowance(options.workspaceId));
+    const burst = await rateLimitByWorkspace(
+      "ai",
+      options.workspaceId,
+      RATE_LIMITS.aiBurst,
+    );
+
+    if (burst.limited) throw new AiRateLimitError(burst.retryAfterSeconds);
+
+    await assertUnderCostCap(
+      options.workspaceId,
+      await getAllowance(options.workspaceId),
+    );
   }
 
-  const claim: QuotaClaim | null = options.workspaceId ? await claimRun(options.workspaceId) : null;
+  const claim: QuotaClaim | null = options.workspaceId
+    ? await claimRun(options.workspaceId)
+    : null;
 
   // Context is gathered once and reused across attempts: a retry is the same
   // question asked again, not a different one.
@@ -195,7 +222,13 @@ export async function runAgent<TPayload, TResult>(
 
   // What this run cost in total, across every request sent to the provider.
   // The customer sees one action; Lumen pays for each attempt.
-  const totals = { costUsd: 0, unpriced: false, promptTokens: 0, completionTokens: 0, counted: false };
+  const totals = {
+    costUsd: 0,
+    unpriced: false,
+    promptTokens: 0,
+    completionTokens: 0,
+    counted: false,
+  };
   const promptChars = system.length + prompt.length;
 
   const ledger = async (entry: {
@@ -206,7 +239,11 @@ export async function runAgent<TPayload, TResult>(
     latencyMs: number;
     errorMessage?: string;
   }) => {
-    const cost = estimateAttemptCost({ model: entry.servedModel, usage: entry.usage, promptChars });
+    const cost = estimateAttemptCost({
+      model: entry.servedModel,
+      usage: entry.usage,
+      promptChars,
+    });
 
     if (cost.usd === null) totals.unpriced = true;
     else totals.costUsd += cost.usd;
@@ -268,7 +305,11 @@ export async function runAgent<TPayload, TResult>(
         provider.id,
       );
 
-      const { result } = parseStructuredOutput(response.text, agent.outputSchema, provider.id);
+      const { result } = parseStructuredOutput(
+        response.text,
+        agent.outputSchema,
+        provider.id,
+      );
       const latencyMs = Date.now() - startedAt;
       await ledger({
         attempt,
@@ -286,8 +327,12 @@ export async function runAgent<TPayload, TResult>(
           completedAt: new Date(),
           // Totals over every attempt, retries included: what the provider
           // was actually asked and what that is estimated to have cost.
-          promptTokens: totals.counted ? totals.promptTokens : response.usage.promptTokens,
-          completionTokens: totals.counted ? totals.completionTokens : response.usage.completionTokens,
+          promptTokens: totals.counted
+            ? totals.promptTokens
+            : response.usage.promptTokens,
+          completionTokens: totals.counted
+            ? totals.completionTokens
+            : response.usage.completionTokens,
           // Null rather than zero when any attempt used a model with no
           // published rate: a wrong number costs more trust than a missing one.
           estimatedCostUsd: totals.unpriced ? null : totals.costUsd,
@@ -345,13 +390,16 @@ export async function runAgent<TPayload, TResult>(
       // again just spends the budget repeating a known-bad call.
       if (!retryable || !hasAttemptsLeft) break;
 
-      await sleep(backoffDelay(attempt, env.AI_RETRY_BASE_MS, env.AI_RETRY_MAX_MS));
+      await sleep(
+        backoffDelay(attempt, env.AI_RETRY_BASE_MS, env.AI_RETRY_MAX_MS),
+      );
     }
   }
 
   const latencyMs = Date.now() - startedAt;
   const timedOut = lastError instanceof AITimeoutError;
-  const message = lastError instanceof Error ? lastError.message : String(lastError);
+  const message =
+    lastError instanceof Error ? lastError.message : String(lastError);
 
   /**
    * Whether this failure spent the allowance.
@@ -378,7 +426,8 @@ export async function runAgent<TPayload, TResult>(
       attempts,
       promptTokens: totals.counted ? totals.promptTokens : null,
       completionTokens: totals.counted ? totals.completionTokens : null,
-      estimatedCostUsd: attempts > 0 && !totals.unpriced ? totals.costUsd : null,
+      estimatedCostUsd:
+        attempts > 0 && !totals.unpriced ? totals.costUsd : null,
       /**
        * Released, so the same request can be made again.
        *
@@ -405,5 +454,9 @@ export async function runAgent<TPayload, TResult>(
 
   throw lastError instanceof AIError
     ? lastError
-    : new AIError(message, { retryable: false, provider: provider.id, cause: lastError });
+    : new AIError(message, {
+        retryable: false,
+        provider: provider.id,
+        cause: lastError,
+      });
 }

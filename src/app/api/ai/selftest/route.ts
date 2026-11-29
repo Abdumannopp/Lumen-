@@ -8,6 +8,15 @@ import { runAgent } from "@/lib/ai/runtime";
 import { resetMockProvider } from "@/lib/ai/providers/mock";
 import type { Agent } from "@/lib/ai/types";
 
+const bodySchema = z.object({
+  projectId: z.string().min(1).max(100),
+  scenario: z
+    .string()
+    .max(40)
+    .regex(/^[a-z-]+$/)
+    .optional(),
+});
+
 /**
  * Diagnostic endpoint for the AI runtime.
  *
@@ -34,7 +43,10 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /** A throwaway agent whose only job is to exercise the runtime. */
-const probeAgent: Agent<{ scenario: string }, { ok: boolean; echo: string; attempt: number }> = {
+const probeAgent: Agent<
+  { scenario: string },
+  { ok: boolean; echo: string; attempt: number }
+> = {
   type: "probe",
   contextSources: ["project", "businessProfile", "campaigns"],
   outputSchema: z.object({
@@ -52,12 +64,16 @@ export async function POST(request: Request) {
     const env = getServerEnv();
 
     if (env.AI_PROVIDER !== "mock" || env.APP_ENV !== "local") {
-      throw errors.forbidden("The self-test only runs against the mock provider.");
+      throw errors.forbidden(
+        "The self-test only runs against the mock provider.",
+      );
     }
 
-    const body = (await request.json()) as { projectId?: string; scenario?: string };
+    const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 
-    if (!body.projectId) throw errors.badRequest("projectId is required.");
+    if (!parsed.success) throw errors.badRequest("projectId is required.");
+
+    const body = parsed.data;
 
     // Not-found for a project the caller cannot see, same as everywhere else
     // that reads a caller-supplied projectId — see the note above on why a
@@ -72,7 +88,9 @@ export async function POST(request: Request) {
     const output = await runAgent(
       probeAgent,
       { projectId: body.projectId, payload: { scenario } },
-      { providerOptions: { scenario, runKey: `${body.projectId}:${scenario}` } },
+      {
+        providerOptions: { scenario, runKey: `${body.projectId}:${scenario}` },
+      },
     );
 
     return {

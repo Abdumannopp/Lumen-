@@ -39,7 +39,10 @@ export class CostCapError extends Error {
   }
 }
 
-export async function workspaceCostSince(workspaceId: string, since: Date | null): Promise<number> {
+export async function workspaceCostSince(
+  workspaceId: string,
+  since: Date | null,
+): Promise<number> {
   const total = await db.aiAttempt.aggregate({
     where: { workspaceId, ...(since ? { createdAt: { gte: since } } : {}) },
     _sum: { estimatedCostUsd: true },
@@ -49,7 +52,10 @@ export async function workspaceCostSince(workspaceId: string, since: Date | null
 }
 
 /** Throws `CostCapError` when the workspace has already spent its ceiling. */
-export async function assertUnderCostCap(workspaceId: string, allowance: Allowance): Promise<void> {
+export async function assertUnderCostCap(
+  workspaceId: string,
+  allowance: Allowance,
+): Promise<void> {
   const paid = allowance.plan === "paid";
   const capUsd = paid ? AI_COST_CAP_USD.paid : AI_COST_CAP_USD.trial;
   const since = paid ? allowance.periodStart : null;
@@ -57,7 +63,12 @@ export async function assertUnderCostCap(workspaceId: string, allowance: Allowan
 
   if (spentUsd < capUsd) return;
 
-  logger.error("AI spending safeguard reached", { workspaceId, plan: allowance.plan, capUsd, spentUsd });
+  logger.error("AI spending safeguard reached", {
+    workspaceId,
+    plan: allowance.plan,
+    capUsd,
+    spentUsd,
+  });
 
   // One audit row per window, so the founder sees it once rather than once per
   // refused click.
@@ -84,4 +95,19 @@ export async function assertUnderCostCap(workspaceId: string, allowance: Allowan
   }
 
   throw new CostCapError(capUsd, spentUsd);
+}
+
+/** Too many AI actions in a minute for one workspace. Nothing was claimed. */
+export class AiRateLimitError extends Error {
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number) {
+    super("Too many AI requests in a short time.");
+    this.name = "AiRateLimitError";
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+
+  get userMessage(): string {
+    return `Too many AI requests in a short time. Nothing was changed. Try again in ${this.retryAfterSeconds} seconds.`;
+  }
 }

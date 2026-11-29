@@ -222,6 +222,7 @@ burst() { # burst <spent-so-far> — fires 12 mixed requests at once
 }
 RUNS_BEFORE=$($PSQL "SELECT count(*) FROM agent_runs;")
 $PSQL "UPDATE entitlements SET \"trialUsed\"=47, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+$PSQL "DELETE FROM rate_limit_buckets;" > /dev/null
 burst
 SPENT=$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")
 NEWRUNS=$(( $($PSQL "SELECT count(*) FROM agent_runs;") - RUNS_BEFORE ))
@@ -232,6 +233,7 @@ checkeq "trial: it equals what was spent plus runs that started" "$((47 + NEWRUN
 $PSQL "INSERT INTO subscriptions (id,\"workspaceId\",provider,\"providerSubscriptionId\",status,\"updatedAt\") VALUES ('sub-usage-par','$LUMEN_WORKSPACE_ID','paddle','sub_usage_par','ACTIVE',now()) ON CONFLICT (\"workspaceId\") DO UPDATE SET status='ACTIVE';" > /dev/null
 $PSQL "UPDATE entitlements SET used=497, \"limit\"=500, \"trialUsed\"=50, \"periodStart\"=now() - interval '3 days', \"periodEnd\"=now() + interval '27 days' WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
 RUNS_BEFORE=$($PSQL "SELECT count(*) FROM agent_runs;")
+$PSQL "DELETE FROM rate_limit_buckets;" > /dev/null
 burst
 SPENT=$($PSQL "SELECT used FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")
 NEWRUNS=$(( $($PSQL "SELECT count(*) FROM agent_runs;") - RUNS_BEFORE ))
@@ -287,6 +289,44 @@ checkeq "unpriced attempts store NULL, never 0" "1" \
   "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"estimatedCostUsd\" IS NULL;")"
 $PSQL "DELETE FROM ai_attempts;" > /dev/null
 $PSQL "DELETE FROM audit_events WHERE action='ai.cost_cap_reached';" > /dev/null
+$PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+
+echo "===== 15. A WORKSPACE CANNOT BURN ITS ALLOWANCE IN SECONDS ====="
+# The allowance bounds the total; the burst limit bounds the speed. 45 requests
+# at once against a limit of 40 a minute: at most 40 may reach the provider.
+$PSQL "DELETE FROM rate_limit_buckets;" > /dev/null
+$PSQL "DELETE FROM agent_runs;" > /dev/null
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+$PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=500 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+$PSQL "INSERT INTO projects (id,\"workspaceId\",name,industry,country,\"businessStage\",\"primaryGoal\",\"updatedAt\") VALUES ('$PID','$LUMEN_WORKSPACE_ID','Usage Testbed','saas','US','SCALING','ACQUISITION',now()) ON CONFLICT DO NOTHING;" > /dev/null
+for i in $(seq 1 45); do call "$ID_STRAT" "[\"$PID\",null]" > /tmp/lumen-burst-$i.out & done
+wait
+SPENT=$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")
+[ "$SPENT" -le 40 ] && echo "  PASS  at most 40 of 45 simultaneous requests were let through (got $SPENT)" && pass=$((pass+1)) || { echo "  FAIL  $SPENT of 45 got through a limit of 40"; fail=$((fail+1)); }
+check "the rest were told to wait" "Too many AI requests" "$(cat /tmp/lumen-burst-*.out)"
+rm -f /tmp/lumen-burst-*.out
+$PSQL "DELETE FROM rate_limit_buckets;" > /dev/null
+
+echo "===== 16. A MEMBER IS NOT AN OWNER ====="
+# Destructive and spending actions need the owner role. Nothing in the product
+# creates a member yet, so the role is flipped in SQL to prove the check is real.
+ID_CLEAR=$(aid clearProjectDataAction)
+ID_DEL=$(aid deleteProjectAction)
+ID_TEST=$(aid testAiConnectionAction)
+$PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+$PSQL "UPDATE memberships SET role='MEMBER' WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+call "$ID_CLEAR" "[\"$PID\",\"Usage Testbed\"]" > /dev/null
+call "$ID_DEL" "[\"$PID\",\"Usage Testbed\"]" > /dev/null
+call "$ID_TEST" "[]" > /dev/null
+checkeq "a member cannot delete a project" "1" "$($PSQL "SELECT count(*) FROM projects WHERE id='$PID';")"
+checkeq "a member cannot spend on a connection test" "0" "$($PSQL "SELECT count(*) FROM ai_attempts;")"
+$PSQL "UPDATE memberships SET role='OWNER' WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+call "$ID_TEST" "[]" > /dev/null
+checkeq "the owner can run the connection test" "1" "$($PSQL "SELECT count(*) FROM ai_attempts;")"
+call "$ID_DEL" "[\"$PID\",\"Usage Testbed\"]" > /dev/null
+checkeq "and can delete the project" "0" "$($PSQL "SELECT count(*) FROM projects WHERE id='$PID';")"
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
 $PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
 
 echo

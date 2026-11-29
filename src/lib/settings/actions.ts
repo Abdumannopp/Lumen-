@@ -99,6 +99,8 @@ function isSupportedLocale(value: string): boolean {
 export async function saveSettingsAction(
   input: SettingsInput,
 ): Promise<SettingsResult> {
+  await requireWorkspaceOwner();
+
   const parsed = settingsSchema.safeParse(input);
 
   if (!parsed.success) {
@@ -167,7 +169,7 @@ export interface ConnectionTestResult {
  * `refundRun` pair `runAgent` itself calls for the second.
  */
 export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
-  const { workspaceId } = await requireWorkspace();
+  const { workspaceId } = await requireWorkspaceOwner();
 
   const provider = getProvider();
   const startedAt = Date.now();
@@ -280,7 +282,7 @@ export async function clearProjectDataAction(
   projectId: string,
   confirmation: string,
 ): Promise<SettingsResult> {
-  const { workspaceId } = await requireWorkspace();
+  const { workspaceId } = await requireWorkspaceOwner();
 
   const project = await db.project.findFirst({
     where: { id: projectId, workspaceId },

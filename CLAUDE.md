@@ -358,6 +358,14 @@ mismatched and stale signatures.
   before any allowance is claimed. It is a soft ceiling (requests in flight
   finish). Known limits: costs are estimates; live vendor calls untested
   (no keys); rates older than 60 days show a warning on the usage panel.
+- **Roles and speed limits (stage 4).** OWNER-only: settings save, AI connection
+  test, clear project data, delete project, backup export/restore, billing.
+  `MEMBER` exists in the schema but no flow creates one yet (see the invite
+  note), so `e2e-usage.sh` section 16 flips the role in SQL to prove the check.
+  `runAgent` also refuses more than `RATE_LIMITS.aiBurst` (40/min) AI actions
+  per workspace; unlike the credential limits it is not exempt for the local
+  auth provider, so suites that burst must clear `rate_limit_buckets` first.
+  Dev/selftest endpoints validate their JSON with Zod.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must

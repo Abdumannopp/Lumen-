@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getServerEnv } from "@/lib/env";
@@ -34,7 +35,12 @@ export async function GET(request: NextRequest) {
     return new NextResponse("Not found", { status: 404 });
   }
 
-  const email = request.nextUrl.searchParams.get("email");
+  const parsed = z
+    .string()
+    .email()
+    .max(254)
+    .safeParse(request.nextUrl.searchParams.get("email"));
+  const email = parsed.success ? parsed.data : null;
 
   if (!email) {
     return NextResponse.json({ error: "email is required" }, { status: 400 });
@@ -43,7 +49,10 @@ export async function GET(request: NextRequest) {
   const token = LocalAuthProvider.pendingTokenFor(email);
 
   if (!token) {
-    return NextResponse.json({ error: "no pending link for that address" }, { status: 404 });
+    return NextResponse.json(
+      { error: "no pending link for that address" },
+      { status: 404 },
+    );
   }
 
   return NextResponse.json({ tokenHash: token });

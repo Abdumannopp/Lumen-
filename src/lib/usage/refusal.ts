@@ -1,6 +1,6 @@
 import "server-only";
 
-import { CostCapError } from "@/lib/usage/cost-cap";
+import { AiRateLimitError, CostCapError } from "@/lib/usage/cost-cap";
 import { QuotaExceededError } from "@/lib/usage/quota";
 
 /**
@@ -10,7 +10,11 @@ import { QuotaExceededError } from "@/lib/usage/quota";
  * person is told the real reason instead of "could not be completed".
  */
 export function aiRefusalMessage(error: unknown): string | null {
-  if (error instanceof QuotaExceededError || error instanceof CostCapError) {
+  if (
+    error instanceof QuotaExceededError ||
+    error instanceof CostCapError ||
+    error instanceof AiRateLimitError
+  ) {
     return error.userMessage;
   }
 
