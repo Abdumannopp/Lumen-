@@ -385,16 +385,6 @@ export function SettingsWorkspace({
                 <span className="font-mono">GOOGLE_API_KEY</span> — free, no card, widest daily
                 allowance. Note that Google may use free-tier prompts to improve their products.
                 <br />
-                <span className="font-mono">AI_PROVIDER=&quot;groq&quot;</span> +{" "}
-                <span className="font-mono">GROQ_API_KEY</span> — free, no card, much faster,
-                smaller daily allowance.
-                <br />
-                <span className="font-mono">AI_PROVIDER=&quot;openrouter&quot;</span> +{" "}
-                <span className="font-mono">OPENROUTER_API_KEY</span> — one key reaches hundreds
-                of models; the free default has its own small daily limit, and{" "}
-                <span className="font-mono">AI_MODEL</span> switches to any paid one on the same
-                key.
-                <br />
                 <span className="font-mono">AI_PROVIDER=&quot;anthropic&quot;</span> +{" "}
                 <span className="font-mono">ANTHROPIC_API_KEY</span> — paid.
               </p>

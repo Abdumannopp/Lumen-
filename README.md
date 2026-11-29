@@ -668,19 +668,14 @@ Provider-agnostic and server-side only. No AI key is ever readable from a client
 bundle: provider selection lives in server env, and `getServerEnv()` throws if
 called in the browser.
 
-**Five providers, one contract.** `mock` (no key, used by every test), `gemini`,
-`groq` and `openrouter` (all free to start, no credit card) and `anthropic`
-(paid). Adding each of Gemini, Groq and OpenRouter required one file and one
-line in the registry — every agent, the runtime, the retries and the whole test
-suite were untouched, which is what the abstraction was for. Gemini and Groq are
-both put into native JSON mode, so the model is constrained to parseable output
-rather than asked politely in a prompt; OpenRouter is not, because it fronts
-hundreds of models across dozens of vendors and JSON-mode support is not
-universal across them — it relies on the same prompt instruction and
-salvage-then-validate parsing Anthropic does. OpenRouter is also the odd one
-out in what `AI_MODEL` means: for the others it is optional pinning of an
-otherwise-fixed model, but for OpenRouter it is the actual choice of which of
-its hundreds of models to call.
+**Three providers, one contract.** `mock` (no key, used by every test),
+`gemini` (free tier, no credit card) and `anthropic` (paid). Adding a provider
+takes one file and one line in the registry; every agent, the runtime, the
+retries and the test suite stay untouched, which is what the abstraction is
+for. Gemini is put into native JSON mode, so the model is constrained to
+parseable output; Anthropic relies on the prompt instruction and
+salvage-then-validate parsing. Groq and OpenRouter were removed on 2026-11-29
+by founder decision.
 
 Which key is required is validated at boot against the selected provider, so a
 missing key fails on startup rather than when someone presses "generate

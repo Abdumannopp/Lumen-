@@ -456,36 +456,12 @@ mismatched and stale signatures.
   above, different symptom. Not fixed here — matching redirect()'s own
   accepted streaming limitation elsewhere in this file — but worth knowing
   before relying on the status code specifically, anywhere in the app.
-- **`AI_PROVIDER="openrouter"` is in** (`src/lib/ai/providers/openrouter.ts`),
-  a fifth option alongside mock/gemini/groq/anthropic, wired through
-  `getServerEnv()`'s required-key check and `getProvider()` the same way the
-  other three are — one file, one registry line, nothing else touched. It is
-  not just another vendor: `AI_MODEL` is optional pinning for every other
-  provider, but for OpenRouter it *is* the model choice, since one key reaches
-  hundreds of models from dozens of backends. Two consequences follow from
-  that difference, both deliberate: (1) `response_format: json_object` is NOT
-  forced, unlike Groq and Gemini — OpenRouter's own docs say structured-output
-  support "depends on individual model support" rather than being universal,
-  so forcing it would 400 on whichever underlying model doesn't support it;
-  it relies on the same prompt instruction + salvage-then-validate parsing
-  Anthropic does. (2) `src/lib/usage/pricing.ts` deliberately carries NO rate
-  for any OpenRouter model — the same model id can be served by a different
-  backend at a different price on OpenRouter, its own pricing page shows a
-  range rather than a number, and guessing a single rate would be exactly the
-  wrong-is-worse-than-missing number that file's docstring warns against; an
-  OpenRouter run just shows as unpriced (`known: false`). Default model is
-  `openai/gpt-oss-120b:free` — free, no card, matching why Gemini/Groq get the
-  defaults they do — with its own small daily/per-minute cap; set `AI_MODEL`
-  to any paid model on the same key to lift that. Verification here is
-  necessarily partial: this sandbox's egress proxy returns 403 on
-  `openrouter.ai` (confirmed with a direct `curl`, same as `vercel.com`), so —
-  same caveat `AUDIT.md` already carries for Gemini and Groq — only
-  `tsc`/`eslint` (clean), the env-validation boot check (refuses with no key,
-  boots with one), a full `npm run build`, and the existing `e2e-ai.sh` (26/26)
-  and `e2e-settings.sh` (48/48) against the untouched `mock` default were run
-  here. The live happy path needs a real `OPENROUTER_API_KEY` tested from
-  somewhere this proxy doesn't sit in front of — a local machine, or the
-  deployed app.
+- **AI providers are `mock`, `gemini` and `anthropic`.** Groq and OpenRouter
+  were removed on 2026-11-29 by founder decision (code, env keys, pricing,
+  docs). The Anthropic adapter sends no `temperature` — current Claude models
+  reject sampling parameters with a 400 — and defaults to `claude-haiku-5-5`.
+  Live calls to either real provider are not verified from this sandbox; the
+  vendor hosts are blocked here.
 - `Invite.workspaceId` / `invitedById` / `acceptedByUserId` and
   `Feedback.workspaceId` / `userId` are plain columns with no `@relation` and
   no `onDelete`, unlike `AuditEvent`, which cascades. Currently unreachable —

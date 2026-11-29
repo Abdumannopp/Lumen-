@@ -68,8 +68,6 @@ export async function getAiStatus() {
   const keyByProvider: Record<string, string | undefined> = {
     anthropic: env.ANTHROPIC_API_KEY,
     gemini: env.GOOGLE_API_KEY,
-    groq: env.GROQ_API_KEY,
-    openrouter: env.OPENROUTER_API_KEY,
   };
 
   return {

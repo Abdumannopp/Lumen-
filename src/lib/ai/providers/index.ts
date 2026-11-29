@@ -4,8 +4,6 @@ import { getServerEnv } from "@/lib/env";
 import type { AIProvider } from "@/lib/ai/types";
 import { AnthropicProvider } from "@/lib/ai/providers/anthropic";
 import { GeminiProvider } from "@/lib/ai/providers/gemini";
-import { GroqProvider } from "@/lib/ai/providers/groq";
-import { OpenRouterProvider } from "@/lib/ai/providers/openrouter";
 import { MockProvider } from "@/lib/ai/providers/mock";
 
 /**
@@ -34,12 +32,6 @@ export function getProvider(): AIProvider {
       break;
     case "gemini":
       cached = new GeminiProvider(env.GOOGLE_API_KEY as string, env.AI_MODEL);
-      break;
-    case "groq":
-      cached = new GroqProvider(env.GROQ_API_KEY as string, env.AI_MODEL);
-      break;
-    case "openrouter":
-      cached = new OpenRouterProvider(env.OPENROUTER_API_KEY as string, env.AI_MODEL);
       break;
     default:
       cached = new MockProvider();

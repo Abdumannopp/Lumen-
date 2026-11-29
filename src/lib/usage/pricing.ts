@@ -68,22 +68,6 @@ export const MODEL_RATES: Record<string, ModelRate> = {
     source: "ai.google.dev",
   },
 
-  // Groq — console.groq.com/docs/model/openai/gpt-oss-120b
-  "openai/gpt-oss-120b": {
-    inputPerMTok: 0.15,
-    outputPerMTok: 0.6,
-    checkedOn: "2026-08-24",
-    source: "console.groq.com",
-  },
-
-  // OpenRouter is deliberately NOT priced here. Every other provider in this
-  // table is one vendor at one fixed rate; OpenRouter is a router, and the
-  // same model id can be served by whichever backend it picks that request,
-  // each at its own price — its own pricing page shows a range, not a number,
-  // for a model like "openai/gpt-oss-120b". Guessing a single rate for it
-  // would be exactly the wrong number this file's own docstring warns about,
-  // so OpenRouter runs simply show as unpriced (`known: false`) instead.
-
   // The test double. Free because it is: no network call, no vendor, no bill.
   "mock-model-1": {
     inputPerMTok: 0,

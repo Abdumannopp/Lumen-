@@ -190,13 +190,12 @@ Honest list. None of these are hidden in the interface.
   machine's.
 - **The `/api/ai/selftest` route ships enabled** but is hard-gated to the mock
   provider, so it cannot reach a real vendor or spend anything.
-- **The Gemini, Groq and OpenRouter happy paths are unverified against a live
-  API.** All three were exercised end to end — request construction, network
-  call, error conversion, sanitisation, and the settings display — but this
-  environment's egress proxy blocks all three hosts, so only the failure path
-  was observed returning real HTTP status codes. A successful completion has
-  not been seen; confirming one needs a real key tested from an environment
-  this proxy does not sit in front of (a local machine, or the deployed app).
+- **The Gemini and Anthropic happy paths are unverified against a live API.**
+  Request construction, error conversion, sanitisation and the settings display
+  were exercised, but this environment's egress proxy blocks the vendor hosts,
+  so a successful completion has not been seen; confirming one needs a real key
+  tested from somewhere this proxy does not sit in front of. (Groq and
+  OpenRouter were removed on 2026-11-29.)
 - **No automated accessibility or visual regression testing.** Contrast was
   verified by computation during phase 19, not by a test that runs on every build.
 - **Tests require a running server.** They are end-to-end HTTP suites, not unit
@@ -235,38 +234,22 @@ text, so the product can be explored with no key and no cost.
 
 **For real AI output**
 
-Four options. Three are free and need no credit card.
+Two options. Gemini has a free tier and needs no credit card.
 
 ```bash
-# Google Gemini — widest free daily allowance (key: aistudio.google.com/apikey)
+# Google Gemini — free tier (key: aistudio.google.com/apikey)
 AI_PROVIDER="gemini"
 GOOGLE_API_KEY="..."
-
-# Groq — much faster, smaller daily allowance (key: console.groq.com/keys)
-AI_PROVIDER="groq"
-GROQ_API_KEY="gsk_..."
-
-# OpenRouter — one key reaches hundreds of models (key: openrouter.ai/keys).
-# AI_MODEL is not optional pinning here, it is the actual choice of model —
-# the default is free with its own small daily/per-minute limit.
-AI_PROVIDER="openrouter"
-OPENROUTER_API_KEY="sk-or-v1-..."
 
 # Anthropic — paid
 AI_PROVIDER="anthropic"
 ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-`AI_MODEL` is optional for every provider except OpenRouter, where it is the
-model choice itself; each provider (OpenRouter's default included) has a
-sensible default if left unset.
+`AI_MODEL` is optional; each provider has a sensible default if left unset.
 
 **Privacy note:** on Google's free tier, prompts may be used to improve their
-products. Groq's free tier and all paid tiers do not do this. OpenRouter's
-policy depends on which backend model routes the request, so check the
-specific model's page on openrouter.ai before sending sensitive business data
-through a free one. If the business data is sensitive, prefer Groq or a paid
-tier.
+products. If the business data is sensitive, use a paid tier.
 
 Restart after editing. Confirm it took effect at **Settings → AI → Test
 connection**. Your key is never displayed, logged, or written to a backup.

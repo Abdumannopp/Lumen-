@@ -44,17 +44,6 @@ AI_PROVIDER="mock"
 # AI_PROVIDER="gemini"
 # GOOGLE_API_KEY=""
 #
-# Groq — free, no card, much faster, smaller daily allowance.
-# Key: https://console.groq.com/keys
-# AI_PROVIDER="groq"
-# GROQ_API_KEY=""
-#
-# OpenRouter — one key reaches hundreds of models. AI_MODEL picks which one;
-# the default is a free one with its own small daily/per-minute limit.
-# Key: https://openrouter.ai/keys
-# AI_PROVIDER="openrouter"
-# OPENROUTER_API_KEY=""
-#
 # Anthropic — paid.
 # AI_PROVIDER="anthropic"
 # ANTHROPIC_API_KEY=""

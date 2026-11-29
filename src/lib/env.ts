@@ -75,19 +75,13 @@ const serverSchema = z.object({
   // Provider selection is server-side only. No AI key may ever be exposed
   // through a NEXT_PUBLIC_* variable, which is why none of these appear in the
   // client schema below.
-  AI_PROVIDER: z.enum(["mock", "anthropic", "gemini", "groq", "openrouter"]).default("mock"),
+  AI_PROVIDER: z.enum(["mock", "anthropic", "gemini"]).default("mock"),
   ANTHROPIC_API_KEY: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
-  GROQ_API_KEY: z.string().optional(),
-  /**
-   * From openrouter.ai/keys. One key reaches hundreds of models from dozens of
-   * vendors — which model is `AI_MODEL`, not a separate setting per vendor.
-   */
-  OPENROUTER_API_KEY: z.string().optional(),
   /**
    * Optional. Each provider has its own sensible default, so this only needs
    * setting to pin a specific model — a single shared default would be wrong
-   * for three of the four providers.
+   * for all but one provider.
    */
   AI_MODEL: z.string().optional(),
   /** Per-attempt ceiling, not a total budget for the whole run. */
@@ -167,8 +161,6 @@ const serverSchema = z.object({
   const required: Record<string, keyof typeof value> = {
     anthropic: "ANTHROPIC_API_KEY",
     gemini: "GOOGLE_API_KEY",
-    groq: "GROQ_API_KEY",
-    openrouter: "OPENROUTER_API_KEY",
   };
 
   const key = required[value.AI_PROVIDER];
