@@ -17,7 +17,8 @@ JAR=/tmp/lumen-billing-jar.txt
 PSQL="./scripts/db.sh"
 . "$(dirname "$0")/lib/session.sh"
 
-SECRET=$(grep '^PADDLE_NOTIFICATION_SECRET=' .env | sed 's/^[^=]*=//; s/^"//; s/"$//')
+# The environment first (CI sets it there and has no .env), then .env.
+SECRET="${PADDLE_NOTIFICATION_SECRET:-$(grep '^PADDLE_NOTIFICATION_SECRET=' .env 2>/dev/null | sed 's/^[^=]*=//; s/^"//; s/"$//')}"
 
 pass=0; fail=0
 check() {
