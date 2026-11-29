@@ -64,6 +64,15 @@ export const MODEL_RATES: Record<string, ModelRate> = {
   },
 
   // Google — ai.google.dev/gemini-api/docs/pricing, paid tier
+  // Gemini 3.8 Flash: $0.75 / $3.75 through 2026-12-31, then $1.50 / $7.50
+  // from 2027-01-01 (aistudio.google.com/docs/pricing, read 2026-11-29).
+  // UPDATE THIS ENTRY ON 2027-01-01 — this table has one rate per model.
+  "gemini-3.8-flash": {
+    inputPerMTok: 0.75,
+    outputPerMTok: 3.75,
+    checkedOn: "2026-11-29",
+    source: "aistudio.google.com",
+  },
   "gemini-2.5-flash": {
     inputPerMTok: 0.3,
     outputPerMTok: 2.5,

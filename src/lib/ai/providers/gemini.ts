@@ -20,6 +20,25 @@ import { AIError } from "@/lib/ai/errors";
  */
 const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
+/**
+ * Gemini 3 and later think before answering, and differ from 2.x in two ways
+ * that change the request (aistudio.google.com/docs/whats-new-gemini-3.8 and
+ * /docs/thinking, read 2026-11-29):
+ *
+ * - `temperature` is deprecated: the models ignore it and answer with a
+ *   deprecation warning, so it is not sent.
+ * - Thinking tokens are billed as output and come out of `maxOutputTokens`.
+ *   `thinkingLevel` is set to "low" (3.8 Flash supports low / medium / high,
+ *   default medium), and a fixed reserve is added to the agent's
+ *   visible-output budget so thinking cannot crowd out the answer.
+ *
+ * `generateContent` is the API Google now calls legacy (the Interactions API
+ * is the recommended one), but it is documented as fully supported, so the
+ * adapter stays on it. A pinned 2.x model keeps the old request shape.
+ */
+const THINKING_MODEL = /^gemini-([3-9]|\d{2,})/;
+const THINKING_RESERVE_TOKENS = 8000;
+
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
@@ -34,13 +53,14 @@ export class GeminiProvider implements AIProvider {
 
   constructor(apiKey: string, model?: string) {
     this.#apiKey = apiKey;
-    // Flash is the free tier's workhorse: the widest daily allowance and easily
-    // strong enough for the structured work LUMEN asks for.
-    this.defaultModel = model ?? "gemini-2.5-flash";
+    // Founder's choice (2026-11-29). Google marks 3.8 Flash stable but
+    // "previous generation" next to Gemini 4.
+    this.defaultModel = model ?? "gemini-3.8-flash";
   }
 
   async complete(request: CompletionRequest): Promise<CompletionResponse> {
     const model = request.model || this.defaultModel;
+    const thinking = THINKING_MODEL.test(model);
     let response: Response;
 
     try {
@@ -58,11 +78,17 @@ export class GeminiProvider implements AIProvider {
             role: message.role === "assistant" ? "model" : "user",
             parts: [{ text: message.content }],
           })),
-          generationConfig: {
-            maxOutputTokens: request.maxTokens,
-            temperature: request.temperature,
-            responseMimeType: "application/json",
-          },
+          generationConfig: thinking
+            ? {
+                maxOutputTokens: request.maxTokens + THINKING_RESERVE_TOKENS,
+                responseMimeType: "application/json",
+                thinkingConfig: { thinkingLevel: "low" },
+              }
+            : {
+                maxOutputTokens: request.maxTokens,
+                temperature: request.temperature,
+                responseMimeType: "application/json",
+              },
         }),
         signal: request.signal,
       });
