@@ -26,7 +26,7 @@ export interface ErrorStateProps {
  */
 export function ErrorState({
   title = "This view could not load",
-  description = "The request failed before the data arrived. Retrying usually clears it.",
+  description = "Something went wrong while fetching this page. Your work is safe; retrying usually clears it.",
   digest,
   onRetry,
   homeHref,
@@ -36,12 +36,17 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        "mx-auto flex max-w-md flex-col items-center gap-5 rounded-2xl border border-border bg-card px-8 py-12 text-center",
+        "mx-auto flex max-w-md flex-col items-center gap-5 rounded-3xl border border-border/70 bg-card px-8 py-12 text-center shadow-sm",
         className,
       )}
     >
-      <span className="flex size-11 items-center justify-center rounded-xl border border-destructive/30 bg-destructive/10 text-destructive">
-        <AlertTriangle className="size-5" />
+      <span
+        aria-hidden="true"
+        className="grid h-28 w-40 place-items-center rounded-3xl bg-destructive/8"
+      >
+        <span className="grid size-14 place-items-center rounded-full bg-destructive/15 text-destructive">
+          <AlertTriangle className="size-6" />
+        </span>
       </span>
 
       <div className="space-y-2">
@@ -64,8 +69,9 @@ export function ErrorState({
       </div>
 
       {digest && (
-        <p className="font-mono text-[0.6875rem] tracking-wide text-muted-foreground">
-          ref {digest}
+        <p className="text-xs text-muted-foreground">
+          Still having trouble? Quote this reference to support:{" "}
+          <span className="font-mono text-foreground">{digest}</span>
         </p>
       )}
     </div>

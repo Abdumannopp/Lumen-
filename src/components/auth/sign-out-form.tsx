@@ -11,18 +11,32 @@ import { LogOut } from "lucide-react";
  *
  * Works with JavaScript switched off, and adds nothing to the client bundle.
  */
-export function SignOutForm({ email }: { email: string }) {
+export function SignOutForm({ email, role }: { email: string; role?: "OWNER" | "MEMBER" }) {
+  const initials = email.slice(0, 2).toUpperCase();
+
   return (
-    <form method="post" action="/logout" className="space-y-2">
-      <p className="truncate font-mono text-[0.625rem] tracking-[0.14em] text-muted-foreground uppercase">
-        {email}
-      </p>
+    <form method="post" action="/logout" className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/12 text-xs font-semibold text-primary"
+        >
+          {initials}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-foreground">{email}</p>
+          {role && (
+            <p className="text-xs text-muted-foreground">{role === "OWNER" ? "Owner" : "Member"}</p>
+          )}
+        </div>
+      </div>
       <button
         type="submit"
-        className="flex items-center gap-2 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        aria-label="Sign out"
+        title="Sign out"
+        className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
-        <LogOut className="size-3.5" />
-        Sign out
+        <LogOut className="size-4" />
       </button>
     </form>
   );

@@ -13,6 +13,7 @@ const privatePrefixes = [
   "/campaigns",
   "/budget",
   "/analytics",
+  "/reports",
   "/growth",
   "/projects",
   "/settings",

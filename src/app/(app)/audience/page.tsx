@@ -5,6 +5,7 @@ import { Layers, Users } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
 import { AudienceWorkspace } from "@/components/audience/audience-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,10 @@ export const metadata: Metadata = {
  * twenty, and segments are the thing every later module builds on.
  */
 export default async function AudiencePage() {
-  const [project, counts] = await Promise.all([getActiveProject(), countProjects()]);
+  const [project, counts] = await Promise.all([
+    getActiveProject(),
+    countProjects(),
+  ]);
 
   if (counts.total === 0) redirect("/onboarding");
 
@@ -55,13 +59,43 @@ export default async function AudiencePage() {
 
   const profileComplete = context?.completion.isComplete ?? false;
 
+  const primarySegment =
+    [...segments].sort((a, b) => a.priority - b.priority)[0] ?? null;
+  const personaCount = segments.reduce(
+    (sum, segment) => sum + segment.personas.length,
+    0,
+  );
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-5xl space-y-8">
       <PageHeader
         eyebrow={project.name}
         title="Audience"
         description="Who buys, why they buy, and what would stop them."
-        actions={!profileComplete ? <Badge variant="warning">Profile incomplete</Badge> : null}
+        actions={
+          !profileComplete ? (
+            <Badge variant="warning">Profile incomplete</Badge>
+          ) : null
+        }
+      />
+
+      <SummaryBand
+        eyebrow="Audience snapshot"
+        headline="Know your people. Grow with purpose."
+        description="Segments, ideal customer profiles and personas. Each is a working assumption until real customers confirm it."
+        stats={[
+          { label: "Segments", value: segments.length },
+          { label: "Personas", value: personaCount },
+          {
+            label: "Primary",
+            value: primarySegment ? (
+              <span className="text-lg leading-tight">
+                {primarySegment.name}
+              </span>
+            ) : (
+              "—"
+            ),
+          },
+        ]}
       />
 
       {!profileComplete && (
@@ -71,7 +105,9 @@ export default async function AudiencePage() {
           description="PULSE builds segments from what it knows about this business. With an incomplete profile it would describe an audience that fits any company — which is worse than none. You can still add segments by hand."
           action={
             <Button asChild>
-              <Link href={`/projects/${project.id}/onboarding`}>Complete the profile</Link>
+              <Link href={`/projects/${project.id}/onboarding`}>
+                Complete the profile
+              </Link>
             </Button>
           }
         />

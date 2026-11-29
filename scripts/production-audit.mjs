@@ -24,10 +24,13 @@ for (const file of [
 }
 
 for (const asset of [
-  "public/brand/lumen-logo-light.png",
-  "public/brand/lumen-logo-dark.png",
-  "public/brand/lumen-mark-light.png",
-  "public/brand/lumen-mark.png",
+  "public/brand/lumen-logo-light.svg",
+  "public/brand/lumen-logo-dark.svg",
+  "public/brand/lumen-mark.svg",
+  "public/brand/lumen-app-icon.svg",
+  "src/app/icon.svg",
+  "src/app/apple-icon.png",
+  "src/app/favicon.ico",
   "public/brand/lumen-ui-showcase.png",
 ]) {
   (existsSync(join(root, asset)) ? pass : fail)("brand asset", asset);

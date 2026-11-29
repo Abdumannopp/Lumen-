@@ -388,6 +388,13 @@ mismatched and stale signatures.
   the header counts how many are which. Confidence is shown in words. Checked
   by `e2e-weekly-plan.sh` 16b on server-rendered HTML only, not in a browser.
   The model's own evidence claims are not independently verified by Lumen.
+- **Reports (`/reports`) are assembled on request, never stored and never AI.**
+  `src/lib/reports/queries.ts` reads one project's plan tasks (done/skipped by
+  their own timestamps), content, campaigns, recommendations and entered metrics
+  for a 7/30/90-day window (anything else falls back to 30). No table, no
+  allowance spent. `scripts/e2e-reports.sh` proves the window, the project scope
+  and the signed-out redirect; removing either filter fails 5 of its checks.
+  Saved or shareable reports would need a table and are not built.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must

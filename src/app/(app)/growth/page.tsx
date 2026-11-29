@@ -5,6 +5,8 @@ import { Layers, Sprout } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
+import { listExperiments } from "@/lib/experiments/queries";
 import { GrowthWorkspace } from "@/components/growth/growth-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,7 +32,10 @@ export const metadata: Metadata = {
  * operator knows what a recommendation can be worth before they read one.
  */
 export default async function GrowthPage() {
-  const [project, counts] = await Promise.all([getActiveProject(), countProjects()]);
+  const [project, counts] = await Promise.all([
+    getActiveProject(),
+    countProjects(),
+  ]);
 
   if (counts.total === 0) redirect("/onboarding");
 
@@ -52,17 +57,37 @@ export default async function GrowthPage() {
     );
   }
 
-  const [context, recommendations, agentContext, growthComparison] = await Promise.all([
+  const [
+    context,
+    recommendations,
+    agentContext,
+    growthComparison,
+    experiments,
+  ] = await Promise.all([
     getBusinessContext(project.id),
     listRecommendations(project.id),
-    new ProjectContextBuilder(project.id).include(...ascendAgent.contextSources).build(),
+    new ProjectContextBuilder(project.id)
+      .include(...ascendAgent.contextSources)
+      .build(),
     getGrowthComparison(project.id),
+    listExperiments(project.id),
   ]);
+
+  const openRecommendations = recommendations.filter((item) =>
+    ["OPEN", "ACCEPTED", "IN_PROGRESS"].includes(item.status),
+  ).length;
+  const runningExperiments = experiments.filter(
+    (item) => item.status === "RUNNING",
+  ).length;
+  const doneRecommendations = recommendations.filter(
+    (item) => item.status === "DONE",
+  ).length;
 
   const profileComplete = context?.completion.isComplete ?? false;
   const comparison = growthComparison;
   const signals = buildGrowthSignals(comparison);
-  const hasComparisonData = comparison.recent.rowCount > 0 && comparison.previous.rowCount > 0;
+  const hasComparisonData =
+    comparison.recent.rowCount > 0 && comparison.previous.rowCount > 0;
   const evidence = readEvidence(agentContext);
   const ceiling = maxConfidence(evidence);
 
@@ -74,19 +99,32 @@ export default async function GrowthPage() {
         : "Only the business profile is recorded, so recommendations rest on a description rather than evidence and are capped at low confidence.";
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-5xl space-y-8">
       <PageHeader
         eyebrow={project.name}
         title="Growth"
         description="What to do next, and how much the evidence actually supports it."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {!profileComplete && <Badge variant="warning">Profile incomplete</Badge>}
+            {!profileComplete && (
+              <Badge variant="warning">Profile incomplete</Badge>
+            )}
             <Button asChild variant="outline">
               <Link href="/growth/experiments">Experiments</Link>
             </Button>
           </div>
         }
+      />
+
+      <SummaryBand
+        eyebrow="Growth overview"
+        headline="Small experiments. Compounding growth."
+        description="What to try next, what is running, and what has already been done for this business."
+        stats={[
+          { label: "Open actions", value: openRecommendations },
+          { label: "Running experiments", value: runningExperiments },
+          { label: "Done", value: doneRecommendations },
+        ]}
       />
 
       <GrowthPulse signals={signals} hasComparisonData={hasComparisonData} />
@@ -98,7 +136,9 @@ export default async function GrowthPage() {
           description="ASCEND reasons from everything recorded. With an incomplete profile it would produce advice that fits any company. You can still add your own recommendations."
           action={
             <Button asChild>
-              <Link href={`/projects/${project.id}/onboarding`}>Complete the profile</Link>
+              <Link href={`/projects/${project.id}/onboarding`}>
+                Complete the profile
+              </Link>
             </Button>
           }
         />
