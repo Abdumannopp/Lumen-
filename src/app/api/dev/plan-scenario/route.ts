@@ -1,8 +1,18 @@
+import { z } from "zod";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getServerEnv } from "@/lib/env";
 import { resetMockProvider } from "@/lib/ai/providers/mock";
 import { generateWeeklyPlan } from "@/lib/weekly-plan/generate";
+
+const bodySchema = z.object({
+  projectId: z.string().min(1).max(100),
+  scenario: z
+    .string()
+    .max(40)
+    .regex(/^[a-z-]+$/)
+    .optional(),
+});
 
 /**
  * Generate a plan with the AI provider scripted to misbehave.
@@ -34,17 +44,25 @@ export async function POST(request: NextRequest) {
     return new NextResponse("Not found", { status: 404 });
   }
 
-  const body = (await request.json()) as { projectId?: string; scenario?: string };
+  const parsed = bodySchema.safeParse(await request.json().catch(() => null));
 
-  if (!body.projectId) {
-    return NextResponse.json({ error: "projectId is required" }, { status: 400 });
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "projectId is required" },
+      { status: 400 },
+    );
   }
+
+  const body = parsed.data;
 
   // Each call gets a fresh counter, so "fail twice then succeed" is repeatable.
   resetMockProvider();
 
   const result = await generateWeeklyPlan(body.projectId, {
-    providerOptions: { scenario: body.scenario ?? "ok", runKey: `plan-scenario:${body.scenario}` },
+    providerOptions: {
+      scenario: body.scenario ?? "ok",
+      runKey: `plan-scenario:${body.scenario}`,
+    },
   });
 
   return NextResponse.json(result);

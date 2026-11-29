@@ -99,9 +99,11 @@ The `.env` the suites expect, besides `DATABASE_URL`:
 - `FOUNDER_EMAILS` set to an address that is **not** `suite@lumen.test` —
   `e2e-beta.sh` asserts the suite account is not a founder
 - `PADDLE_NOTIFICATION_SECRET` set (`e2e-billing.sh` signs events with it)
-- `PADDLE_PRICE_ID` and `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` **unset** — the
-  billing suite asserts "checkout not configured". They must be set together
-  or not at all; `src/lib/env.ts` refuses to boot with only one.
+- `PADDLE_PRICE_ID="pri_lumen_test"` set (the billing suite's events name that
+  price, and no paid plan is granted without it) and
+  `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` **unset** — the billing suite asserts
+  "checkout not configured". A client token without a price is refused at
+  boot; a price without a token is allowed (webhook-only).
 
 Start the server (`npm start`) only after `npm run build`, on a database made
 by `npm run setup` or `npm run db:deploy`.
@@ -346,6 +348,46 @@ mismatched and stale signatures.
   plan reads, and deleting it would delete the product's memory.
 - A plan is written whole or not at all. Nothing touches the database until the
   output has passed the schema and the guardrails.
+- **Every provider request is on a ledger, and a second limit counts money.**
+  `ai_attempts` (migration `20261008_ai_attempts`) gets one row per request to
+  a provider, retries and failures included, with reported/estimated/unpriced
+  cost (`estimateAttemptCost`: cached input, long-context tier, reasoning as
+  output, scheduled price rises such as Gemini on 2027-01-01; an unknown model
+  is NULL, never 0). `src/lib/usage/cost-cap.ts` refuses new AI work once a
+  workspace has cost `AI_COST_CAP_USD` ($1 trial lifetime, $5 per paid window)
+  before any allowance is claimed. It is a soft ceiling (requests in flight
+  finish). Known limits: costs are estimates; live vendor calls untested
+  (no keys); rates older than 60 days show a warning on the usage panel.
+- **Roles and speed limits (stage 4).** OWNER-only: settings save, AI connection
+  test, clear project data, delete project, backup export/restore, billing.
+  `MEMBER` exists in the schema but no flow creates one yet (see the invite
+  note), so `e2e-usage.sh` section 16 flips the role in SQL to prove the check.
+  `runAgent` also refuses more than `RATE_LIMITS.aiBurst` (40/min) AI actions
+  per workspace; unlike the credential limits it is not exempt for the local
+  auth provider, so suites that burst must clear `rate_limit_buckets` first.
+  Dev/selftest endpoints validate their JSON with Zod.
+- **Database integrity (stage 5).** `npm run db:check-migrations` builds two
+  scratch databases (migrations on an empty one; the generated DDL on another)
+  and requires both to equal `schema.prisma`, RLS included, and a second
+  `migrate deploy` to change nothing. Backup/restore now includes `weeklyPlans`,
+  `marketingTasks` and `evidence`: before, restore cascaded them away and never
+  brought them back (`e2e-settings.sh` section 12). Still outside the backup on
+  purpose: `ai_attempts`, `product_events`, billing and entitlements. Archives
+  written before this change have no plans and restoring one still empties them.
+- **CI (stage 6).** `.github/workflows/ci.yml` runs on a PostgreSQL 16 service:
+  audit, lint, typecheck, unit, `db:check-migrations`, `db:deploy` + `db:drift`,
+  build, `audit:production`, every e2e suite via `scripts/run-e2e.sh` (one at a
+  time; a suite with no RESULT line fails the run), then `e2e-dates` under
+  `TZ=America/New_York`. Replicated locally on a database built by `db:deploy`:
+  993 passed / 0 failed, dates 22/0 under New York. The workflow itself has not
+  run on GitHub yet; its first run is the real proof. Test-only secrets in the
+  workflow are not credentials. No deploy job: nothing is deployed from CI.
+- **Provenance on the plan (stage 7).** Every task card says what it rests on:
+  "Has a source" (an evidence row with a link), "Based on your data" (evidence,
+  no link) or "AI suggestion" (no evidence, shown as an assumption, not a fact);
+  the header counts how many are which. Confidence is shown in words. Checked
+  by `e2e-weekly-plan.sh` 16b on server-rendered HTML only, not in a browser.
+  The model's own evidence claims are not independently verified by Lumen.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must
@@ -356,9 +398,20 @@ mismatched and stale signatures.
 - `Entitlement.used` is a counter, not a count of AgentRun rows. Deriving it
   would let the limit be reset by deleting history, which the product has a
   button for.
-- The usage period rolls forward on first use after it ends. No cron: a limit
-  that depends on a scheduled job stops existing when the job does, and in the
-  direction that costs money.
+- **The free trial is 50 actions, once, for the life of the workspace**
+  (`Entitlement.trialUsed`; never reset). A workspace that is not on a paid plan
+  reads `trialUsed` against `TRIAL_AI_RUNS`. `Entitlement.used` counts only the
+  paid window: Paddle's renewal webhook resets it, and `getAllowance` rolls a
+  late window forward by whole calendar months (`addUtcMonthClamped`, so 31
+  January + 1 month is 28 February, never 3 March) — for paid workspaces only,
+  so the roll can never refill a trial. Pause and cancel leave both counters
+  alone: resuming gives back nothing, and the workspace falls back to exactly
+  the trial it never spent. `claimRun` returns a `QuotaClaim`; its `refund()`
+  works once however many paths call it, and not at all after the paid window
+  has rolled. Parallel requests are safe because the check and the increment
+  are one conditional UPDATE (`e2e-usage.sh` 13b fires 12 at once).
+- `npm run test:unit` runs the pure-function tests in `scripts/unit/` with
+  Node's built-in runner (no dependency), once per timezone.
 - Costs in `src/lib/usage/pricing.ts` are real rates read from vendor pages on
   the date recorded beside each one, and they go stale silently. Everything
   computed from them is labelled an estimate. Re-check before pricing anything.
@@ -374,9 +427,12 @@ mismatched and stale signatures.
   applying, not after.
 - A verified signature proves the event came from Paddle, not that it is for
   *this* product: a seller account can sell other things to the same endpoint.
-  When `PADDLE_PRICE_ID` is set, `applyPaddleEvent` ignores any paid-status
-  event whose price is a different one (cancel/pause/past-due still apply, so
-  access can only shrink). The webhook body is read as a stream with a 1 MB cap.
+  `decidePrice` (`src/lib/billing/subscription.ts`): an event naming any price
+  other than `PADDLE_PRICE_ID` is ignored; a paid status (active, trialing,
+  past due) is granted only when the event names exactly that price — a
+  missing price is never assumed to be ours, and with no `PADDLE_PRICE_ID`
+  configured nothing paid is granted. A cancel or pause that names no price
+  still applies, so access can only shrink. The webhook body is read as a stream with a 1 MB cap.
 - Billing's entire effect on the product is one number: `Entitlement.limit`.
   Nothing else knows billing exists. Keep it that way.
 - Once a subscription id is known, our own record decides whose it is —

@@ -8,6 +8,7 @@ import { metering } from "@/lib/usage/metering";
 import { FEATURES } from "@/config/usage";
 import { projectInWorkspace } from "@/lib/auth/dal";
 import { AIError } from "@/lib/ai/errors";
+import { aiRefusalMessage } from "@/lib/usage/refusal";
 import { AGENT_REGISTRY, routerAgent, type AgentKey } from "@/lib/assistant/router";
 import { generateStrategyAction } from "@/lib/strategy/actions";
 import { generateAudienceAction } from "@/lib/audience/actions";
@@ -57,6 +58,10 @@ export interface RunRouteResult {
 }
 
 function aiErrorMessage(error: unknown) {
+  const refusal = aiRefusalMessage(error);
+
+  if (refusal) return refusal;
+
   const retryable = error instanceof AIError ? error.retryable : false;
 
   return retryable

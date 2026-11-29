@@ -44,4 +44,11 @@ export const RATE_LIMITS = {
    * being rate-limited, not "wrong attempts" — there is no such thing here.
    */
   passwordReset: { windowMs: 15 * MINUTES, limit: 5 } satisfies RateLimitConfig,
+  /**
+   * AI actions per workspace per minute. The monthly allowance and the spending
+   * safeguard bound the total; this bounds the speed, so a script (or a stuck
+   * retry loop in a browser) cannot burn a whole allowance in seconds. No
+   * person generating plans by hand gets near it.
+   */
+  aiBurst: { windowMs: 1 * MINUTES, limit: 40 } satisfies RateLimitConfig,
 } as const;

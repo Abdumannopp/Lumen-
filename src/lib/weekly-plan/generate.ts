@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { projectInWorkspace } from "@/lib/auth/dal";
 import { AIError } from "@/lib/ai/errors";
+import { aiRefusalMessage } from "@/lib/usage/refusal";
 import { runAgent } from "@/lib/ai/runtime";
 import { PROMPT_VERSION } from "@/config/weekly-plan";
 import { toDayInput } from "@/lib/date";
@@ -68,6 +69,10 @@ export interface PlanResult {
 }
 
 function aiErrorMessage(error: unknown) {
+  const refusal = aiRefusalMessage(error);
+
+  if (refusal) return refusal;
+
   const retryable = error instanceof AIError ? error.retryable : false;
 
   return retryable
@@ -282,7 +287,7 @@ export async function generateWeeklyPlan(
       return {
         ok: false,
         quotaExceeded: true,
-        message: `This workspace has used all ${error.allowance.limit} of its AI actions for the month. The allowance renews on ${error.allowance.periodEnd.toISOString().slice(0, 10)}.`,
+        message: error.userMessage,
       };
     }
 

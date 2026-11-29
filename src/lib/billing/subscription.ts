@@ -6,6 +6,7 @@ import { getServerEnv } from "@/lib/env";
 import { PAID_STATUSES, PLAN } from "@/config/billing";
 import { PRODUCT_EVENTS, trackProductEvent } from "@/lib/product-analytics/events";
 import { AI_RUNS_KEY, TRIAL_AI_RUNS } from "@/config/usage";
+import { addUtcMonthClamped } from "@/lib/date";
 import {
   priceIdFromEvent,
   workspaceIdFromEvent,
@@ -70,6 +71,29 @@ const HANDLED = new Set([
   "subscription.canceled",
 ]);
 
+/**
+ * Whether Lumen's price rule refuses an event, and why (null = allowed).
+ * Pure so the rule can be read, and tested, on its own.
+ */
+export function decidePrice(
+  configuredPriceId: string | undefined,
+  eventPriceId: string | null,
+  status: SubscriptionStatus,
+): string | null {
+  const grantsPaid = PAID_STATUSES.includes(status);
+
+  if (eventPriceId && configuredPriceId && eventPriceId !== configuredPriceId) {
+    return "Subscription is for a price this deployment does not sell.";
+  }
+
+  if (grantsPaid) {
+    if (!configuredPriceId) return "No PADDLE_PRICE_ID is configured, so no paid plan can be granted.";
+    if (!eventPriceId) return "The event names no price, so it is not treated as Lumen's plan.";
+  }
+
+  return null;
+}
+
 export interface ApplyResult {
   status: "PROCESSED" | "IGNORED" | "FAILED";
   result: string;
@@ -91,18 +115,15 @@ async function applyEntitlementWithClient(
   periodStart: Date | null,
   periodEnd: Date | null,
 ): Promise<number> {
-  const limit = PAID_STATUSES.includes(status) ? PLAN.aiRuns : TRIAL_AI_RUNS;
+  const paid = PAID_STATUSES.includes(status);
+  const limit = paid ? PLAN.aiRuns : TRIAL_AI_RUNS;
   const now = new Date();
   const effectiveStart = periodStart ?? now;
-  const effectiveEnd = periodEnd ?? (() => {
-    const end = new Date(effectiveStart);
-    end.setUTCMonth(end.getUTCMonth() + 1);
-    return end;
-  })();
+  const effectiveEnd = periodEnd ?? addUtcMonthClamped(effectiveStart);
 
   const existing = await dbClient.entitlement.findUnique({
     where: { workspaceId_key: { workspaceId, key: AI_RUNS_KEY } },
-    select: { id: true, used: true, periodStart: true, periodEnd: true },
+    select: { id: true, periodStart: true },
   });
 
   if (!existing) {
@@ -112,6 +133,7 @@ async function applyEntitlementWithClient(
         key: AI_RUNS_KEY,
         limit,
         used: 0,
+        trialUsed: 0,
         periodStart: effectiveStart,
         periodEnd: effectiveEnd,
       },
@@ -119,16 +141,25 @@ async function applyEntitlementWithClient(
     return limit;
   }
 
-  // Paddle's billing period is authoritative. A renewal moves the window and
-  // resets the meter exactly once. Without this, a customer's `used` count
-  // would carry across paid months until a product request happened to roll it.
-  const newPeriod = effectiveStart.getTime() > existing.periodStart.getTime();
+  // Not paying (pause, cancel): only the limit changes. `used` is left as it
+  // is so resuming gives nothing back, and `trialUsed` is left as it is so the
+  // workspace gets exactly the trial it never spent — no more.
+  if (!paid) {
+    await dbClient.entitlement.update({ where: { id: existing.id }, data: { limit } });
+    return limit;
+  }
+
+  // Paying. Paddle's billing period is authoritative: a renewal, or a first
+  // purchase after a trial or a cancellation, opens a new window and starts the
+  // paid meter at zero exactly once. Resuming inside the same window keeps what
+  // was already spent in it.
+  const newWindow = effectiveStart.getTime() > existing.periodStart.getTime();
 
   await dbClient.entitlement.update({
     where: { id: existing.id },
     data: {
       limit,
-      ...(newPeriod
+      ...(newWindow
         ? { used: 0, periodStart: effectiveStart, periodEnd: effectiveEnd }
         : periodStart
           ? { periodStart: effectiveStart, periodEnd: effectiveEnd }
@@ -219,25 +250,23 @@ export async function applyPaddleEvent(event: PaddleEvent): Promise<ApplyResult>
   const env = getServerEnv();
 
   // A Paddle seller account can sell more than one product, and every one of
-  // them is delivered to this endpoint with a valid signature. Only the price
-  // this deployment sells may grant Lumen's paid allowance; anything else would
-  // let a cheaper unrelated purchase unlock the plan. Non-paid transitions
-  // (cancel, pause, past due) are still applied so access can only shrink.
-  if (
-    env.PADDLE_PRICE_ID &&
-    eventPriceId &&
-    eventPriceId !== env.PADDLE_PRICE_ID &&
-    PAID_STATUSES.includes(status)
-  ) {
-    logger.warn("Paddle webhook for an unexpected price ignored", {
+  // them is delivered to this endpoint with a valid signature. The price is
+  // what says an event is about Lumen's plan:
+  //
+  //   - an event naming any other price is ignored, whatever its status;
+  //   - paid access (ACTIVE / TRIALING / PAST_DUE) needs the event to name
+  //     exactly PADDLE_PRICE_ID. A missing price is not assumed to be ours, and
+  //     a deployment with no PADDLE_PRICE_ID grants nothing paid at all;
+  //   - non-paid transitions (cancel, pause) without a price are still applied
+  //     so access can only shrink.
+  const priceDecision = decidePrice(env.PADDLE_PRICE_ID, eventPriceId, status);
+  if (priceDecision) {
+    logger.warn("Paddle webhook refused by the price rule", {
       eventType: event.event_type,
       priceId: eventPriceId,
+      reason: priceDecision,
     });
-    return {
-      status: "IGNORED",
-      result: "Subscription is for a price this deployment does not sell.",
-      workspaceId,
-    };
+    return { status: "IGNORED", result: priceDecision, workspaceId };
   }
 
   const transactionResult = await db.$transaction(async (tx) => {

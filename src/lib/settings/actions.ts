@@ -7,9 +7,22 @@ import { db } from "@/lib/db";
 import { requireWorkspace, requireWorkspaceOwner } from "@/lib/auth/dal";
 import { logger } from "@/lib/logger";
 import { getProvider } from "@/lib/ai/providers";
-import { claimRun, refundRun, QuotaExceededError } from "@/lib/usage/quota";
+import {
+  claimRun,
+  getAllowance,
+  type QuotaClaim,
+  QuotaExceededError,
+} from "@/lib/usage/quota";
+import { assertUnderCostCap, CostCapError } from "@/lib/usage/cost-cap";
+import { estimateAttemptCost } from "@/lib/usage/pricing";
+import type { CompletionResponse } from "@/lib/ai/types";
 import { FAILED_RUNS_COUNT_AGAINST_QUOTA } from "@/config/usage";
-import { exportBackup, inspectBackup, restoreBackup, type BackupSummary } from "@/lib/settings/backup";
+import {
+  exportBackup,
+  inspectBackup,
+  restoreBackup,
+  type BackupSummary,
+} from "@/lib/settings/backup";
 import { CURRENCY_VALUES } from "@/config/business-profile";
 
 /**
@@ -26,19 +39,49 @@ export interface SettingsResult {
 }
 
 const settingsSchema = z.object({
-  defaultProjectId: z.string().trim().optional().transform((value) => value || null),
-  currency: z.string().trim().refine((value) => CURRENCY_VALUES.includes(value), "Choose a supported currency."),
-  timezone: z.string().trim().min(1).max(64).refine((value) => isSupportedTimeZone(value), "Choose a supported timezone."),
-  locale: z.string().trim().min(2).max(16).refine((value) => isSupportedLocale(value), "Choose a supported locale."),
+  defaultProjectId: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => value || null),
+  currency: z
+    .string()
+    .trim()
+    .refine(
+      (value) => CURRENCY_VALUES.includes(value),
+      "Choose a supported currency.",
+    ),
+  timezone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .refine(
+      (value) => isSupportedTimeZone(value),
+      "Choose a supported timezone.",
+    ),
+  locale: z
+    .string()
+    .trim()
+    .min(2)
+    .max(16)
+    .refine((value) => isSupportedLocale(value), "Choose a supported locale."),
   theme: z.enum(["dark", "light"]),
 });
 
 export type SettingsInput = z.input<typeof settingsSchema>;
 function isSupportedTimeZone(value: string): boolean {
   try {
-    const supported = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
-    return value === "UTC" || supported.includes(value) ||
-      new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone === value;
+    const supported =
+      typeof Intl.supportedValuesOf === "function"
+        ? Intl.supportedValuesOf("timeZone")
+        : [];
+    return (
+      value === "UTC" ||
+      supported.includes(value) ||
+      new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions()
+        .timeZone === value
+    );
   } catch {
     return false;
   }
@@ -53,8 +96,11 @@ function isSupportedLocale(value: string): boolean {
   }
 }
 
+export async function saveSettingsAction(
+  input: SettingsInput,
+): Promise<SettingsResult> {
+  await requireWorkspaceOwner();
 
-export async function saveSettingsAction(input: SettingsInput): Promise<SettingsResult> {
   const parsed = settingsSchema.safeParse(input);
 
   if (!parsed.success) {
@@ -123,19 +169,59 @@ export interface ConnectionTestResult {
  * `refundRun` pair `runAgent` itself calls for the second.
  */
 export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
-  const { workspaceId } = await requireWorkspace();
+  const { workspaceId } = await requireWorkspaceOwner();
 
   const provider = getProvider();
   const startedAt = Date.now();
 
+  let claim: QuotaClaim;
+
   try {
-    await claimRun(workspaceId);
+    await assertUnderCostCap(workspaceId, await getAllowance(workspaceId));
+    claim = await claimRun(workspaceId);
   } catch (error) {
-    if (error instanceof QuotaExceededError) {
-      return { ok: false, provider: provider.id, message: error.message };
+    if (error instanceof QuotaExceededError || error instanceof CostCapError) {
+      return { ok: false, provider: provider.id, message: error.userMessage };
     }
     throw error;
   }
+
+  // The test spends real tokens when a real provider is configured, so it goes
+  // on the same ledger as every other request and counts toward the safeguard.
+  const record = async (
+    status: "SUCCEEDED" | "FAILED",
+    model: string,
+    usage: CompletionResponse["usage"] | null,
+  ) => {
+    const cost = estimateAttemptCost({ model, usage, promptChars: 40 });
+
+    try {
+      await db.aiAttempt.create({
+        data: {
+          workspaceId,
+          featureKey: "settings.test",
+          provider: provider.id,
+          model,
+          attempt: 1,
+          status,
+          promptTokens: usage?.promptTokens ?? null,
+          completionTokens: usage?.completionTokens ?? null,
+          reasoningTokens: usage?.reasoningTokens ?? null,
+          cachedTokens: usage?.cachedTokens ?? null,
+          estimatedCostUsd: cost.usd,
+          costBasis: cost.basis,
+          latencyMs: Date.now() - startedAt,
+        },
+      });
+    } catch (ledgerError) {
+      logger.error("AI attempt could not be recorded", {
+        message:
+          ledgerError instanceof Error
+            ? ledgerError.message
+            : String(ledgerError),
+      });
+    }
+  };
 
   try {
     const response = await provider.complete({
@@ -148,7 +234,13 @@ export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
 
     const latencyMs = Date.now() - startedAt;
 
-    logger.info("AI connection test", { workspaceId, provider: provider.id, latencyMs });
+    await record("SUCCEEDED", response.model, response.usage);
+
+    logger.info("AI connection test", {
+      workspaceId,
+      provider: provider.id,
+      latencyMs,
+    });
 
     return {
       ok: true,
@@ -167,17 +259,20 @@ export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
       message: error instanceof Error ? error.message : String(error),
     });
 
+    await record("FAILED", provider.defaultModel, null);
+
     // The call reached the vendor and failed there, which is the same shape as
     // a failed agent run — so it is refunded on the same policy, not always:
     // see FAILED_RUNS_COUNT_AGAINST_QUOTA in src/config/usage.ts.
-    if (!FAILED_RUNS_COUNT_AGAINST_QUOTA) await refundRun(workspaceId);
+    if (!FAILED_RUNS_COUNT_AGAINST_QUOTA) await claim.refund();
 
     return {
       ok: false,
       provider: provider.id,
       // The provider's own message can carry request detail, so it is logged
       // rather than returned.
-      message: "The provider did not answer. Check the key and model in your environment file.",
+      message:
+        "The provider did not answer. Check the key and model in your environment file.",
     };
   }
 }
@@ -187,14 +282,19 @@ export async function clearProjectDataAction(
   projectId: string,
   confirmation: string,
 ): Promise<SettingsResult> {
-  const { workspaceId } = await requireWorkspace();
+  const { workspaceId } = await requireWorkspaceOwner();
 
-  const project = await db.project.findFirst({ where: { id: projectId, workspaceId } });
+  const project = await db.project.findFirst({
+    where: { id: projectId, workspaceId },
+  });
 
   if (!project) return { ok: false, message: "That project does not exist." };
 
   if (confirmation.trim().toLowerCase() !== project.name.toLowerCase()) {
-    return { ok: false, message: "The name you typed does not match. Nothing was deleted." };
+    return {
+      ok: false,
+      message: "The name you typed does not match. Nothing was deleted.",
+    };
   }
 
   // Delete the project itself; every child table cascades from it.
@@ -235,7 +335,9 @@ export interface InspectActionResult {
   message?: string;
 }
 
-export async function inspectBackupAction(raw: string): Promise<InspectActionResult> {
+export async function inspectBackupAction(
+  raw: string,
+): Promise<InspectActionResult> {
   await requireWorkspace();
   const result = inspectBackup(raw);
   return { ok: result.ok, summary: result.summary, message: result.message };
@@ -249,7 +351,10 @@ export async function restoreBackupAction(
 
   // Typed confirmation, re-checked server-side, because this replaces everything.
   if (confirmation.trim().toUpperCase() !== "REPLACE") {
-    return { ok: false, message: 'Type REPLACE to confirm. Nothing was changed.' };
+    return {
+      ok: false,
+      message: "Type REPLACE to confirm. Nothing was changed.",
+    };
   }
 
   const result = await restoreBackup(raw);

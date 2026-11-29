@@ -38,7 +38,12 @@ interface OpenAIResponse {
     type?: string;
     content?: { type?: string; text?: string }[];
   }[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    input_tokens_details?: { cached_tokens?: number };
+    output_tokens_details?: { reasoning_tokens?: number };
+  };
   model?: string;
 }
 
@@ -132,8 +137,11 @@ export class OpenAIProvider implements AIProvider {
     return {
       text,
       usage: {
+        // Both totals already include the cached and reasoning parts.
         promptTokens: payload.usage?.input_tokens ?? null,
         completionTokens: payload.usage?.output_tokens ?? null,
+        cachedTokens: payload.usage?.input_tokens_details?.cached_tokens ?? null,
+        reasoningTokens: payload.usage?.output_tokens_details?.reasoning_tokens ?? null,
       },
       model: payload.model ?? model,
     };

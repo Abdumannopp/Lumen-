@@ -3,6 +3,8 @@ import "server-only";
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { AI_RUNS_KEY, TRIAL_AI_RUNS } from "@/config/usage";
+import { PAID_STATUSES } from "@/config/billing";
+import { addUtcMonthClamped } from "@/lib/date";
 
 /**
  * The usage limit.
@@ -25,81 +27,107 @@ import { AI_RUNS_KEY, TRIAL_AI_RUNS } from "@/config/usage";
 
 export interface Allowance {
   key: string;
+  /** "trial": the one-time free allowance. "paid": the monthly paid plan. */
+  plan: "trial" | "paid";
   limit: number;
   used: number;
   remaining: number;
+  /** Start of the paid billing window; for a trial, when the workspace began. */
   periodStart: Date;
+  /** End of the paid billing window. A trial has no renewal: see `plan`. */
   periodEnd: Date;
   exhausted: boolean;
 }
 
-/** One calendar month from `from`, at the same instant. */
-function periodEndFrom(from: Date): Date {
-  const end = new Date(from);
-  end.setUTCMonth(end.getUTCMonth() + 1);
-  return end;
-}
-
 /**
- * The workspace's current allowance, creating or rolling it as needed.
+ * The allowance, and the rules that make it a limit:
  *
- * Idempotent, and safe to call on every request. The upsert races cleanly: two
- * concurrent first-uses produce one row because `[workspaceId, key]` is unique,
- * and the loser retries into the winner's row.
+ * - **Trial is one-time.** A workspace that is not on a paid plan reads
+ *   `trialUsed` against `TRIAL_AI_RUNS` for its whole life. Nothing resets it,
+ *   so the free tier cannot be turned into unlimited free use by waiting.
+ * - **A paid window follows Paddle.** The webhook moves `periodStart` /
+ *   `periodEnd` and resets `used` on renewal. If a renewal webhook is late and
+ *   the window has passed, it is rolled forward here by whole calendar months
+ *   from where it ended (clamped, so 31 January + 1 month is 28 February), so
+ *   a delayed webhook neither locks a paying customer out nor drifts the day.
+ * - **Pause and cancel give nothing back.** They leave `used` as it is; the
+ *   workspace falls back to whatever trial it never spent.
  */
 export async function getAllowance(workspaceId: string): Promise<Allowance> {
   const now = new Date();
+  const where = { workspaceId_key: { workspaceId, key: AI_RUNS_KEY } };
 
-  const existing = await db.entitlement.findUnique({
-    where: { workspaceId_key: { workspaceId, key: AI_RUNS_KEY } },
-  });
+  let row = await db.entitlement.findUnique({ where });
 
-  if (!existing) {
-    const created = await db.entitlement.upsert({
-      where: { workspaceId_key: { workspaceId, key: AI_RUNS_KEY } },
+  if (!row) {
+    row = await db.entitlement.upsert({
+      where,
       create: {
         workspaceId,
         key: AI_RUNS_KEY,
         limit: TRIAL_AI_RUNS,
         used: 0,
+        trialUsed: 0,
         periodStart: now,
-        periodEnd: periodEndFrom(now),
+        periodEnd: addUtcMonthClamped(now),
       },
       update: {},
     });
-
-    return toAllowance(created);
   }
 
-  // The window has ended. Roll it forward and zero the counter — the limit is
-  // per period, and a period that never resets is a one-off allowance.
-  if (existing.periodEnd <= now) {
-    const rolled = await db.entitlement.update({
-      where: { id: existing.id },
-      data: { used: 0, periodStart: now, periodEnd: periodEndFrom(now) },
+  const paid = await isPaid(workspaceId);
+
+  if (paid && row.periodEnd <= now) {
+    let start = row.periodEnd;
+    let end = addUtcMonthClamped(start);
+    while (end <= now) {
+      start = end;
+      end = addUtcMonthClamped(start);
+    }
+
+    // Conditional on the window not having moved already, so two requests
+    // arriving together roll it once.
+    await db.entitlement.updateMany({
+      where: { id: row.id, periodEnd: row.periodEnd },
+      data: { used: 0, periodStart: start, periodEnd: end },
     });
+    row = (await db.entitlement.findUnique({ where })) ?? row;
 
-    logger.info("Usage period rolled", { workspaceId, key: AI_RUNS_KEY });
-
-    return toAllowance(rolled);
+    logger.info("Paid usage window rolled", { workspaceId, key: AI_RUNS_KEY });
   }
 
-  return toAllowance(existing);
+  return toAllowance(row, paid);
 }
 
-function toAllowance(row: {
-  key: string;
-  limit: number;
-  used: number;
-  periodStart: Date;
-  periodEnd: Date;
-}): Allowance {
-  const remaining = Math.max(0, row.limit - row.used);
+async function isPaid(workspaceId: string): Promise<boolean> {
+  const subscription = await db.subscription.findUnique({
+    where: { workspaceId },
+    select: { status: true },
+  });
+
+  return Boolean(subscription && PAID_STATUSES.includes(subscription.status));
+}
+
+function toAllowance(
+  row: {
+    key: string;
+    limit: number;
+    used: number;
+    trialUsed: number;
+    periodStart: Date;
+    periodEnd: Date;
+  },
+  paid: boolean,
+): Allowance {
+  const limit = paid ? row.limit : Math.min(row.limit, TRIAL_AI_RUNS);
+  const used = paid ? row.used : row.trialUsed;
+  const remaining = Math.max(0, limit - used);
 
   return {
     key: row.key,
-    limit: row.limit,
-    used: row.used,
+    plan: paid ? "paid" : "trial",
+    limit,
+    used,
     remaining,
     periodStart: row.periodStart,
     periodEnd: row.periodEnd,
@@ -107,41 +135,56 @@ function toAllowance(row: {
   };
 }
 
-/**
- * Thrown when a run is refused for want of allowance.
- *
- * Its own type so callers can tell "you are out of allowance" — which the
- * person can act on, by waiting or upgrading — apart from "the provider
- * failed", which they cannot.
- */
 export class QuotaExceededError extends Error {
   readonly allowance: Allowance;
 
   constructor(allowance: Allowance) {
-    super("This workspace has used its AI allowance for the month.");
+    super(
+      allowance.plan === "paid"
+        ? "This workspace has used its AI allowance for the month."
+        : "This workspace has used its free AI allowance.",
+    );
     this.name = "QuotaExceededError";
     this.allowance = allowance;
+  }
+
+  /** What to tell the person: why it stopped, and what to do about it. */
+  get userMessage(): string {
+    const { plan, limit, periodEnd } = this.allowance;
+
+    return plan === "trial"
+      ? `This workspace has used all ${limit} of its free AI actions. The free trial does not renew. Subscribe in Settings to continue.`
+      : `This workspace has used all ${limit} of its AI actions for the month. The allowance renews on ${periodEnd.toISOString().slice(0, 10)}.`;
   }
 }
 
 /**
- * Claim one run's worth of allowance, or refuse.
+ * One claimed action, and the only way to give it back.
  *
- * Claimed *before* the provider is called, not after it returns, and that
- * ordering is the whole point. Reserving first means a burst of concurrent
- * requests cannot each read "1 remaining" and all proceed: the conditional
- * update is atomic, so exactly one of them wins the last unit.
- *
- * The claim is released by `refundRun` when the call never happened. See
- * `FAILED_RUNS_COUNT_AGAINST_QUOTA` in src/config/usage.ts for which failures
- * are refunded and why.
+ * `refund()` is idempotent: however many code paths call it for the same
+ * request, the counter goes down at most once. It also does nothing if the
+ * paid window has rolled since the claim, because by then the action belongs
+ * to a period that was already reset.
  */
-export async function claimRun(workspaceId: string): Promise<Allowance> {
+export interface QuotaClaim {
+  allowance: Allowance;
+  refund(): Promise<void>;
+}
+
+/**
+ * Claim one action before the provider is called.
+ *
+ * The check and the increment are one conditional UPDATE, so any number of
+ * concurrent requests together consume at most the limit: the database, not
+ * this process, decides who got the last action.
+ */
+export async function claimRun(workspaceId: string): Promise<QuotaClaim> {
   const allowance = await getAllowance(workspaceId);
 
   if (allowance.exhausted) {
     logger.warn("AI run refused: allowance exhausted", {
       workspaceId,
+      plan: allowance.plan,
       limit: allowance.limit,
       used: allowance.used,
     });
@@ -149,40 +192,50 @@ export async function claimRun(workspaceId: string): Promise<Allowance> {
     throw new QuotaExceededError(allowance);
   }
 
-  // Conditional on `used` still being below the limit, so two requests racing
-  // for the last unit cannot both succeed. `updateMany` returns a count rather
-  // than throwing, which is how the loser finds out.
-  const claimed = await db.entitlement.updateMany({
-    where: { workspaceId, key: AI_RUNS_KEY, used: { lt: allowance.limit } },
-    data: { used: { increment: 1 } },
-  });
+  const paid = allowance.plan === "paid";
+  const claimed = paid
+    ? await db.entitlement.updateMany({
+        where: { workspaceId, key: AI_RUNS_KEY, used: { lt: allowance.limit } },
+        data: { used: { increment: 1 } },
+      })
+    : await db.entitlement.updateMany({
+        where: { workspaceId, key: AI_RUNS_KEY, trialUsed: { lt: allowance.limit } },
+        data: { trialUsed: { increment: 1 } },
+      });
 
   if (claimed.count === 0) {
-    const fresh = await getAllowance(workspaceId);
-    throw new QuotaExceededError(fresh);
+    throw new QuotaExceededError(await getAllowance(workspaceId));
   }
 
-  return {
-    ...allowance,
-    used: allowance.used + 1,
-    remaining: Math.max(0, allowance.remaining - 1),
-    exhausted: allowance.remaining - 1 <= 0,
-  };
-}
+  let refunded = false;
 
-/**
- * Give a claimed run back.
- *
- * Only for a run that never reached the provider — a request rejected before
- * the call, or a claim made and then abandoned. A failure that reached the
- * provider is not refunded: the tokens were generated and billed regardless of
- * what came back.
- *
- * Floors at zero, because a double refund must not hand out free allowance.
- */
-export async function refundRun(workspaceId: string): Promise<void> {
-  await db.entitlement.updateMany({
-    where: { workspaceId, key: AI_RUNS_KEY, used: { gt: 0 } },
-    data: { used: { decrement: 1 } },
-  });
+  return {
+    allowance: {
+      ...allowance,
+      used: allowance.used + 1,
+      remaining: Math.max(0, allowance.remaining - 1),
+      exhausted: allowance.remaining - 1 <= 0,
+    },
+    async refund() {
+      if (refunded) return;
+      refunded = true;
+
+      if (paid) {
+        await db.entitlement.updateMany({
+          where: {
+            workspaceId,
+            key: AI_RUNS_KEY,
+            used: { gt: 0 },
+            periodStart: allowance.periodStart,
+          },
+          data: { used: { decrement: 1 } },
+        });
+      } else {
+        await db.entitlement.updateMany({
+          where: { workspaceId, key: AI_RUNS_KEY, trialUsed: { gt: 0 } },
+          data: { trialUsed: { decrement: 1 } },
+        });
+      }
+    },
+  };
 }

@@ -73,8 +73,12 @@ function windowStart(config: RateLimitConfig): Date {
  * far more than ten sign-ins from the one machine that runs them — a
  * production-shaped limit here would fail the suites, not an attacker.
  */
-async function claim(key: string, config: RateLimitConfig): Promise<RateLimitResult> {
-  if (getServerEnv().AUTH_PROVIDER === "local") {
+async function claim(
+  key: string,
+  config: RateLimitConfig,
+  options: { exemptLocalAuth?: boolean } = { exemptLocalAuth: true },
+): Promise<RateLimitResult> {
+  if (options.exemptLocalAuth && getServerEnv().AUTH_PROVIDER === "local") {
     return { limited: false, retryAfterSeconds: 0 };
   }
 
@@ -95,7 +99,9 @@ async function claim(key: string, config: RateLimitConfig): Promise<RateLimitRes
   // `src/lib/usage/quota.ts` gives for rolling its period forward on use.
   if (Math.random() < 0.02) {
     const cutoff = new Date(Date.now() - config.windowMs * 4);
-    void db.rateLimitBucket.deleteMany({ where: { windowStart: { lt: cutoff } } });
+    void db.rateLimitBucket.deleteMany({
+      where: { windowStart: { lt: cutoff } },
+    });
   }
 
   const retryAfterSeconds = Math.max(
@@ -113,6 +119,21 @@ export async function rateLimitByIp(
 ): Promise<RateLimitResult> {
   const ip = await clientIp();
   return claim(`${action}:ip:${ip}`, config);
+}
+
+/**
+ * Rate-limit one named action for a whole workspace. Unlike the credential
+ * limits above this is not exempt for the local auth provider: it protects
+ * spend, not a password, so it must hold in every environment (and be testable).
+ */
+export async function rateLimitByWorkspace(
+  action: string,
+  workspaceId: string,
+  config: RateLimitConfig,
+): Promise<RateLimitResult> {
+  return claim(`${action}:workspace:${workspaceId}`, config, {
+    exemptLocalAuth: false,
+  });
 }
 
 /** Rate-limit a stable identifier (usually an email address) without storing it. */
@@ -138,12 +159,21 @@ export async function rateLimitByIpAndIdentifier(
   ]);
 
   if (!ip.limited && !identity.limited) {
-    return { limited: false, retryAfterSeconds: Math.max(ip.retryAfterSeconds, identity.retryAfterSeconds) };
+    return {
+      limited: false,
+      retryAfterSeconds: Math.max(
+        ip.retryAfterSeconds,
+        identity.retryAfterSeconds,
+      ),
+    };
   }
 
   return {
     limited: true,
-    retryAfterSeconds: Math.max(ip.retryAfterSeconds, identity.retryAfterSeconds),
+    retryAfterSeconds: Math.max(
+      ip.retryAfterSeconds,
+      identity.retryAfterSeconds,
+    ),
   };
 }
 

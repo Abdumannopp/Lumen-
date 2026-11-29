@@ -26,6 +26,18 @@ export const AI_RUNS_KEY = "ai.runs.monthly";
 export const TRIAL_AI_RUNS = 50;
 
 /**
+ * What a workspace may cost Lumen in provider charges (USD), per window.
+ *
+ * Separate from the allowance above, which counts the actions the customer was
+ * sold: a retried action is one action to them and several provider requests to
+ * us. `paid` is per billing window; `trial` is for the whole life of the free
+ * trial. Sized from the plan: 500 actions at a few cents each stays far below
+ * $5 on the current models, so reaching it means something is wrong (a runaway
+ * context, a loop) rather than a customer using what they paid for.
+ */
+export const AI_COST_CAP_USD = { paid: 5, trial: 1 } as const;
+
+/**
  * Which product feature spent the allowance.
  *
  * Coarser than the agent type on purpose. One feature can call several agents,
@@ -48,6 +60,7 @@ export const FEATURES = {
 export type FeatureKey = (typeof FEATURES)[keyof typeof FEATURES];
 
 const FEATURE_LABELS: Record<string, string> = {
+  "settings.test": "Connection test",
   weekly_plan: "Weekly plan",
   strategy: "Strategy",
   audience: "Audience",

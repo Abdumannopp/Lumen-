@@ -17,7 +17,8 @@ JAR=/tmp/lumen-billing-jar.txt
 PSQL="./scripts/db.sh"
 . "$(dirname "$0")/lib/session.sh"
 
-SECRET=$(grep '^PADDLE_NOTIFICATION_SECRET=' .env | sed 's/^[^=]*=//; s/^"//; s/"$//')
+# The environment first (CI sets it there and has no .env), then .env.
+SECRET="${PADDLE_NOTIFICATION_SECRET:-$(grep '^PADDLE_NOTIFICATION_SECRET=' .env 2>/dev/null | sed 's/^[^=]*=//; s/^"//; s/"$//')}"
 
 pass=0; fail=0
 check() {
@@ -57,6 +58,7 @@ send() {
 # EVENT_CLOCK, and to the EVENT_PERIOD_* billing period. Section 9 moves the
 # subscription to a later period; the clock moves with it afterwards, or the
 # out-of-order guard would rightly ignore every later event as stale.
+EVENT_PRICE="pri_lumen_test"
 EVENT_SEQ_FILE=/tmp/lumen-billing-event-seq
 rm -f "$EVENT_SEQ_FILE"
 EVENT_CLOCK="2026-08-24 00:00:00 UTC"
@@ -77,8 +79,13 @@ event() {
     canceled='"2026-08-24T00:00:00Z"'
   fi
 
-  printf '{"event_id":"%s","event_type":"%s","occurred_at":"%s","data":{"id":"%s","status":"%s","customer_id":"ctm_test","custom_data":%s,"canceled_at":%s,"current_billing_period":{"starts_at":"%s","ends_at":"%s"},"items":[{"price":{"id":"pri_lumen_test"}}]}}' \
-    "$eid" "$type" "$occurred" "$sub" "$status" "$custom" "$canceled" "$starts" "$ends"
+  # EVENT_PRICE picks the price the event names: Lumen's by default, another
+  # product's, or "" for an event that names none.
+  local items='[]'
+  [ -n "$EVENT_PRICE" ] && items="[{\"price\":{\"id\":\"$EVENT_PRICE\"}}]"
+
+  printf '{"event_id":"%s","event_type":"%s","occurred_at":"%s","data":{"id":"%s","status":"%s","customer_id":"ctm_test","custom_data":%s,"canceled_at":%s,"current_billing_period":{"starts_at":"%s","ends_at":"%s"},"items":%s}}' \
+    "$eid" "$type" "$occurred" "$sub" "$status" "$custom" "$canceled" "$starts" "$ends" "$items"
 }
 
 $PSQL "DELETE FROM projects;" > /dev/null
@@ -264,6 +271,84 @@ EVENTS=$($PSQL "SELECT count(*) FROM webhook_events;")
 $PSQL "DELETE FROM subscriptions WHERE \"workspaceId\"='$WS';" > /dev/null
 checkeq "webhook history survives" "$EVENTS" "$($PSQL "SELECT count(*) FROM webhook_events;")"
 
+
+# ---------------------------------------------------------------------------
+# Billing rules for the paid plan. Every section below starts from a workspace
+# with no subscription and the trial allowance, and asserts both the row the
+# webhook wrote and the AI limit the product will enforce.
+# ---------------------------------------------------------------------------
+reset_trial() {
+  $PSQL "DELETE FROM subscriptions WHERE \"workspaceId\"='$WS';" > /dev/null
+  $PSQL "UPDATE entitlements SET \"limit\"=50, used=${1:-0}, \"periodStart\"='2026-09-24T00:00:00Z', \"periodEnd\"='2026-10-24T00:00:00Z' WHERE \"workspaceId\"='$WS';" > /dev/null
+}
+limit_of()  { $PSQL "SELECT \"limit\" FROM entitlements WHERE \"workspaceId\"='$WS';"; }
+used_of()   { $PSQL "SELECT used FROM entitlements WHERE \"workspaceId\"='$WS';"; }
+status_of() { $PSQL "SELECT status FROM subscriptions WHERE \"workspaceId\"='$WS';"; }
+subs_of()   { $PSQL "SELECT count(*) FROM subscriptions WHERE \"workspaceId\"='$WS';"; }
+
+echo "===== 21. ONLY LUMEN'S PRICE GRANTS THE PAID PLAN ====="
+reset_trial
+EVENT_PRICE="pri_someone_elses_product"
+CODE=$(send "$(event evt_p_other subscription.created active "$WS" sub_p_other)")
+checkeq "another product's subscription is acknowledged" "200" "$CODE"
+check   "and reported as ignored"                        "IGNORED" "$(cat /tmp/billing-body.txt)"
+checkeq "no subscription row is written"                 "0"  "$(subs_of)"
+checkeq "the limit stays at the trial allowance"         "50" "$(limit_of)"
+
+EVENT_PRICE=""
+CODE=$(send "$(event evt_p_none subscription.created active "$WS" sub_p_none)")
+check   "an event naming no price is ignored, not assumed ours" "IGNORED" "$(cat /tmp/billing-body.txt)"
+checkeq "no subscription row from it either"                    "0"  "$(subs_of)"
+checkeq "the limit is still the trial allowance"                "50" "$(limit_of)"
+
+EVENT_PRICE="pri_lumen_test"
+send "$(event evt_p_ours subscription.created active "$WS" sub_p_ours)" > /dev/null
+checkeq "Lumen's own price is activated"  "ACTIVE" "$(status_of)"
+checkeq "and gets the paid allowance"     "500"    "$(limit_of)"
+
+echo "===== 22. ANOTHER PRODUCT CANNOT TOUCH A LUMEN SUBSCRIPTION ====="
+EVENT_PRICE="pri_someone_elses_product"
+send "$(event evt_p_x1 subscription.canceled canceled "$WS" sub_p_other)" > /dev/null
+check   "a cancel for a different subscription id is ignored" "IGNORED" "$(cat /tmp/billing-body.txt)"
+send "$(event evt_p_x2 subscription.canceled canceled "$WS" sub_p_ours)" > /dev/null
+check   "a cancel for our id but another price is ignored"    "IGNORED" "$(cat /tmp/billing-body.txt)"
+checkeq "the Lumen subscription is still active"  "ACTIVE" "$(status_of)"
+checkeq "with its paid allowance"                 "500"    "$(limit_of)"
+EVENT_PRICE="pri_lumen_test"
+
+echo "===== 23. THE FULL LIFECYCLE, AND THE LIMIT AT EVERY STEP ====="
+reset_trial 40
+send "$(event evt_l_trial subscription.trialing trialing "$WS" sub_l)" > /dev/null
+checkeq "trialing is a paid-length plan"   "TRIALING" "$(status_of)"; checkeq "  limit 500" "500" "$(limit_of)"
+send "$(event evt_l_act subscription.activated active "$WS" sub_l)" > /dev/null
+checkeq "activated"                        "ACTIVE" "$(status_of)";   checkeq "  limit 500" "500" "$(limit_of)"
+send "$(event evt_l_renew subscription.updated active "$WS" sub_l "" 2026-10-24T00:00:00Z 2026-11-24T00:00:00Z)" > /dev/null
+checkeq "a monthly renewal resets the meter" "0" "$(used_of)"
+checkeq "  and moves the period to the next month" "2026-11-24 00:00:00" "$($PSQL "SELECT \"periodEnd\"::text FROM entitlements WHERE \"workspaceId\"='$WS';")"
+$PSQL "UPDATE entitlements SET used=40 WHERE \"workspaceId\"='$WS';" > /dev/null
+send "$(event evt_l_due subscription.past_due past_due "$WS" sub_l)" > /dev/null
+checkeq "payment failed: past due keeps access" "PAST_DUE" "$(status_of)"; checkeq "  limit 500" "500" "$(limit_of)"
+send "$(event evt_l_pause subscription.paused paused "$WS" sub_l)" > /dev/null
+checkeq "paused"                           "PAUSED" "$(status_of)";   checkeq "  falls to the trial limit" "50" "$(limit_of)"
+checkeq "  and what was spent is not given back" "40" "$(used_of)"
+checkeq "  the paused workspace gets back only the trial it never spent" "0" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$WS';")"
+send "$(event evt_l_resume subscription.resumed active "$WS" sub_l)" > /dev/null
+checkeq "resumed"                          "ACTIVE" "$(status_of)";   checkeq "  limit 500" "500" "$(limit_of)"
+checkeq "  and the meter was not reset by resuming" "40" "$(used_of)"
+send "$(event evt_l_cancel subscription.canceled canceled "$WS" sub_l)" > /dev/null
+checkeq "canceled"                         "CANCELED" "$(status_of)"; checkeq "  trial limit" "50" "$(limit_of)"
+checkeq "  spent actions are kept, not refunded" "40" "$(used_of)"
+checkeq "  a cancel never refills the trial: trial counter untouched" "0" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$WS';")"
+send "$(event evt_l_new subscription.created active "$WS" sub_l2)" > /dev/null
+checkeq "subscribing again with a new subscription id" "ACTIVE" "$(status_of)"
+checkeq "  is accepted after a cancellation"           "sub_l2" "$($PSQL "SELECT \"providerSubscriptionId\" FROM subscriptions WHERE \"workspaceId\"='$WS';")"
+checkeq "  and restores the paid limit"                "500" "$(limit_of)"
+
+echo "===== 24. A CANCEL WITH NO PRICE STILL REMOVES ACCESS ====="
+EVENT_PRICE=""
+send "$(event evt_n_cancel subscription.canceled canceled "$WS" sub_l2)" > /dev/null
+checkeq "access can always shrink" "CANCELED" "$(status_of)"; checkeq "  trial limit" "50" "$(limit_of)"
+EVENT_PRICE="pri_lumen_test"
 echo
 echo "===== RESULT: $pass passed, $fail failed ====="
 [ "$fail" -eq 0 ]

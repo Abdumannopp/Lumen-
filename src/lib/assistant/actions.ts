@@ -9,6 +9,7 @@ import { runAgent } from "@/lib/ai/runtime";
 import { metering } from "@/lib/usage/metering";
 import { FEATURES } from "@/config/usage";
 import { AIError } from "@/lib/ai/errors";
+import { aiRefusalMessage } from "@/lib/usage/refusal";
 import { assistantAgent, renderAnswerText, type AssistantAnswer } from "@/lib/assistant/agent";
 
 /**
@@ -119,9 +120,9 @@ export async function askAssistantAction(
       conversationId: conversation.id,
       // The user gets a plain explanation; the detail stays in the log and on
       // the AgentRun row.
-      message: retryable
+      message: aiRefusalMessage(error) ?? (retryable
         ? "The AI provider did not respond. Your question was saved — try again."
-        : "That request could not be completed. Your question was saved.",
+        : "That request could not be completed. Your question was saved."),
     };
   }
 

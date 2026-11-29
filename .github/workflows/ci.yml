@@ -5,10 +5,34 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to the same branch makes an older run pointless, and two runs
+# must never share a database.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: lumen
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d lumen"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
       APP_ENV: local
       DATABASE_URL: postgresql://ci:ci@localhost:5432/lumen
@@ -17,8 +41,14 @@ jobs:
       AUTH_PROVIDER: local
       AI_PROVIDER: mock
       EMAIL_PROVIDER: log
+      # Test values only. Nothing here is a real credential; the e2e suites need
+      # them (see "The .env the suites expect" in CLAUDE.md).
+      FOUNDER_EMAILS: founder@lumen.test
       PADDLE_ENVIRONMENT: sandbox
       NEXT_PUBLIC_PADDLE_ENVIRONMENT: sandbox
+      PADDLE_NOTIFICATION_SECRET: pdl_ntfset_ci_test_secret
+      PADDLE_PRICE_ID: pri_lumen_test
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,10 +56,49 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Production dependencies only: dev tooling (eslint-config-next ->
-      # fast-glob -> micromatch -> braces) carries an advisory with no patched
-      # release, and it never ships or sees user input. See FIXES.md.
+
+      # Static checks first: they are the cheapest way to fail.
+      # Production dependencies only: dev tooling carries advisories with no
+      # patched release and never ships or sees user input.
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run test:unit
+
+      # The schema: migrations, generated DDL and schema.prisma must agree, and
+      # the database used below is built the production way.
+      - run: npm run db:check-migrations
+      - run: npm run db:deploy
+      - run: npm run db:drift
+
       - run: npm run build
+      - run: npm run audit:production
+
+      # Every end-to-end suite, one at a time, against the production build.
+      - name: Start the app
+        run: |
+          nohup npm start > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://localhost:3000/ && exit 0
+            sleep 2
+          done
+          echo "server did not start"; cat server.log; exit 1
+      - name: End-to-end suites
+        run: bash scripts/run-e2e.sh
+
+      # e2e-dates is timezone-sensitive by design: it must pass identically
+      # with the server in a different timezone.
+      - name: Dates suite under America/New_York
+        run: |
+          pkill -f next-server || true
+          sleep 2
+          TZ=America/New_York nohup npm start > server-ny.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://localhost:3000/ && break
+            sleep 2
+          done
+          bash scripts/run-e2e.sh scripts/e2e-dates.sh
+
+      - name: Server log (on failure)
+        if: failure()
+        run: tail -n 200 server.log server-ny.log 2>/dev/null || true

@@ -9,6 +9,7 @@ import { runAgent } from "@/lib/ai/runtime";
 import { metering } from "@/lib/usage/metering";
 import { FEATURES } from "@/config/usage";
 import { AIError } from "@/lib/ai/errors";
+import { aiRefusalMessage } from "@/lib/usage/refusal";
 import {
   manualSegmentSchema,
   pulseAgent,
@@ -32,6 +33,10 @@ export interface AudienceResult {
 }
 
 function aiErrorMessage(error: unknown) {
+  const refusal = aiRefusalMessage(error);
+
+  if (refusal) return refusal;
+
   const retryable = error instanceof AIError ? error.retryable : false;
 
   return retryable

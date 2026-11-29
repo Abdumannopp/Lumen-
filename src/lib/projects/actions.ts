@@ -5,8 +5,11 @@ import { redirect } from "next/navigation";
 
 import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
-import { PRODUCT_EVENTS, trackProductEvent } from "@/lib/product-analytics/events";
-import { requireWorkspace } from "@/lib/auth/dal";
+import {
+  PRODUCT_EVENTS,
+  trackProductEvent,
+} from "@/lib/product-analytics/events";
+import { requireWorkspace, requireWorkspaceOwner } from "@/lib/auth/dal";
 import {
   clearActiveProjectId,
   readActiveProjectId,
@@ -39,7 +42,11 @@ import { projectFormData, projectSchema } from "@/lib/validation/project";
  * called Acme?" — and it answers it to whoever typed the name. Uniqueness is a
  * property of a cabinet, not of the building.
  */
-async function findNameConflict(name: string, workspaceId: string, excludeId?: string) {
+async function findNameConflict(
+  name: string,
+  workspaceId: string,
+  excludeId?: string,
+) {
   return db.project.findFirst({
     where: {
       workspaceId,
@@ -75,7 +82,10 @@ export async function createProjectAction(
   const parsed = projectSchema.safeParse(projectFormData(formData));
 
   if (!parsed.success) {
-    return formError("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return formError(
+      "Check the highlighted fields.",
+      fieldErrorsFrom(parsed.error),
+    );
   }
 
   let createdId: string;
@@ -110,7 +120,9 @@ export async function createProjectAction(
     logger.error("Failed to create project", {
       message: error instanceof Error ? error.message : String(error),
     });
-    return formError("The project could not be saved. Check the database connection and try again.");
+    return formError(
+      "The project could not be saved. Check the database connection and try again.",
+    );
   }
 
   revalidatePath("/", "layout");
@@ -125,17 +137,24 @@ export async function updateProjectAction(
   const parsed = projectSchema.safeParse(projectFormData(formData));
 
   if (!parsed.success) {
-    return formError("Check the highlighted fields.", fieldErrorsFrom(parsed.error));
+    return formError(
+      "Check the highlighted fields.",
+      fieldErrorsFrom(parsed.error),
+    );
   }
 
   try {
     const existing = await ownedProject(projectId);
 
     if (!existing) {
-      return formError("This project no longer exists. It may have been deleted in another tab.");
+      return formError(
+        "This project no longer exists. It may have been deleted in another tab.",
+      );
     }
 
-    if (await findNameConflict(parsed.data.name, existing.workspaceId, projectId)) {
+    if (
+      await findNameConflict(parsed.data.name, existing.workspaceId, projectId)
+    ) {
       return formError("Check the highlighted fields.", {
         name: ["A project with this name already exists."],
       });
@@ -151,14 +170,18 @@ export async function updateProjectAction(
       projectId,
       message: error instanceof Error ? error.message : String(error),
     });
-    return formError("The changes could not be saved. Check the database connection and try again.");
+    return formError(
+      "The changes could not be saved. Check the database connection and try again.",
+    );
   }
 
   revalidatePath("/", "layout");
   redirect("/projects");
 }
 
-export async function archiveProjectAction(projectId: string): Promise<FormState> {
+export async function archiveProjectAction(
+  projectId: string,
+): Promise<FormState> {
   try {
     // Was a bare update on the id, with nothing asking whose project it was.
     if (!(await ownedProject(projectId))) {
@@ -188,7 +211,9 @@ export async function archiveProjectAction(projectId: string): Promise<FormState
   return { status: "success", message: "Project archived." };
 }
 
-export async function restoreProjectAction(projectId: string): Promise<FormState> {
+export async function restoreProjectAction(
+  projectId: string,
+): Promise<FormState> {
   try {
     const project = await ownedProject(projectId);
 
@@ -202,7 +227,10 @@ export async function restoreProjectAction(projectId: string): Promise<FormState
       );
     }
 
-    await db.project.update({ where: { id: projectId }, data: { archivedAt: null } });
+    await db.project.update({
+      where: { id: projectId },
+      data: { archivedAt: null },
+    });
     logger.info("Project restored", { projectId });
   } catch (error) {
     logger.error("Failed to restore project", {
@@ -226,6 +254,9 @@ export async function deleteProjectAction(
   confirmation: string,
 ): Promise<FormState> {
   try {
+    // Deleting takes the project's whole history with it: owners only.
+    await requireWorkspaceOwner();
+
     const project = await ownedProject(projectId);
 
     if (!project) {
@@ -233,7 +264,9 @@ export async function deleteProjectAction(
     }
 
     if (confirmation.trim().toLowerCase() !== project.name.toLowerCase()) {
-      return formError("The name you typed does not match. Nothing was deleted.");
+      return formError(
+        "The name you typed does not match. Nothing was deleted.",
+      );
     }
 
     await db.project.delete({ where: { id: projectId } });
@@ -256,7 +289,9 @@ export async function deleteProjectAction(
 }
 
 /** Switch which project the interface is scoped to. */
-export async function setActiveProjectAction(projectId: string): Promise<FormState> {
+export async function setActiveProjectAction(
+  projectId: string,
+): Promise<FormState> {
   try {
     const { workspaceId } = await requireWorkspace();
 

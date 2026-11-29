@@ -12,6 +12,7 @@
     "db:generate": "prisma generate",
     "db:sql": "node scripts/generate-sql.mjs",
     "db:drift": "node scripts/check-drift.mjs",
+    "db:check-migrations": "bash scripts/check-migrations.sh",
     "db:import": "node scripts/migrate-sqlite-to-postgres.mjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
@@ -21,7 +22,8 @@
     "launch:preflight": "node scripts/launch-preflight.mjs",
     "launch:smoke": "bash scripts/launch-smoke.sh",
     "audit:production": "node scripts/production-audit.mjs",
-    "csp:hashes": "node scripts/csp-hashes.mjs"
+    "csp:hashes": "node scripts/csp-hashes.mjs",
+    "test:unit": "bash scripts/unit/run.sh"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.0",

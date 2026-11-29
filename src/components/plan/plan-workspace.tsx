@@ -62,6 +62,33 @@ const PRIORITY_VARIANT: Record<string, "warning" | "default" | "outline"> = {
   LOW: "outline",
 };
 
+/**
+ * Where a task's reasoning comes from, in words a non-expert can act on.
+ * "Sourced" means at least one claim names a link the person can open.
+ * Everything else is Lumen's own suggestion and is labelled as such rather
+ * than dressed up as a fact.
+ */
+type Provenance = "sourced" | "noted" | "assumption";
+
+function provenanceOf(task: {
+  evidence: { sourceUrl: string | null }[];
+}): Provenance {
+  if (task.evidence.length === 0) return "assumption";
+  return task.evidence.some((item) => item.sourceUrl) ? "sourced" : "noted";
+}
+
+const PROVENANCE_LABEL: Record<Provenance, string> = {
+  sourced: "Has a source",
+  noted: "Based on your data",
+  assumption: "AI suggestion",
+};
+
+const CONFIDENCE_LABEL: Record<string, string> = {
+  HIGH: "High confidence",
+  MEDIUM: "Medium confidence",
+  LOW: "Low confidence",
+};
+
 function TaskCard({
   task,
   onChanged,
@@ -76,11 +103,16 @@ function TaskCard({
   const [outcomeNote, setOutcomeNote] = useState(task.completionNote ?? "");
   const [skipReason, setSkipReason] = useState<string>(SKIP_REASONS[0].value);
   const [skipNote, setSkipNote] = useState("");
-  const [optimistic, setOptimistic] = useState<TaskRecord["status"] | null>(null);
+  const [optimistic, setOptimistic] = useState<TaskRecord["status"] | null>(
+    null,
+  );
 
   const status = optimistic ?? task.status;
 
-  const run = (work: () => Promise<{ ok: boolean; message?: string }>, next: TaskRecord["status"]) => {
+  const run = (
+    work: () => Promise<{ ok: boolean; message?: string }>,
+    next: TaskRecord["status"],
+  ) => {
     setOptimistic(next);
 
     startTransition(async () => {
@@ -111,15 +143,22 @@ function TaskCard({
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={PRIORITY_VARIANT[task.priority] ?? "default"}>{task.priority}</Badge>
+              <Badge variant={PRIORITY_VARIANT[task.priority] ?? "default"}>
+                {task.priority}
+              </Badge>
               <Badge variant="outline">{channelLabel(task.channel)}</Badge>
+              <Badge variant="outline" data-provenance={provenanceOf(task)}>
+                {PROVENANCE_LABEL[provenanceOf(task)]}
+              </Badge>
               {status === "DONE" && (
                 <Badge variant="success">
                   <Check className="size-3" /> Done
                 </Badge>
               )}
               {status === "SKIPPED" && (
-                <Badge variant="outline">Skipped — {skipReasonLabel(task.skipReason ?? "")}</Badge>
+                <Badge variant="outline">
+                  Skipped — {skipReasonLabel(task.skipReason ?? "")}
+                </Badge>
               )}
             </div>
 
@@ -132,7 +171,9 @@ function TaskCard({
               {task.title}
             </h3>
 
-            <p className="text-sm leading-relaxed text-muted-foreground">{task.why}</p>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {task.why}
+            </p>
           </div>
 
           <Button
@@ -142,7 +183,12 @@ function TaskCard({
             aria-label={expanded ? "Hide the steps" : "Show the steps"}
             onClick={() => setExpanded((open) => !open)}
           >
-            <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} />
+            <ChevronDown
+              className={cn(
+                "size-4 transition-transform",
+                expanded && "rotate-180",
+              )}
+            />
           </Button>
         </div>
 
@@ -168,6 +214,19 @@ function TaskCard({
               </p>
             </div>
 
+            {task.evidence.length === 0 && (
+              <div className="space-y-1.5">
+                <p className="font-mono text-[0.625rem] tracking-[0.14em] text-muted-foreground uppercase">
+                  What this rests on
+                </p>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Nothing recorded. This is Lumen&apos;s suggestion, an
+                  assumption, not a fact about your business. Check it before
+                  you spend money on it.
+                </p>
+              </div>
+            )}
+
             {task.evidence.length > 0 && (
               <div className="space-y-2">
                 <p className="font-mono text-[0.625rem] tracking-[0.14em] text-muted-foreground uppercase">
@@ -175,8 +234,13 @@ function TaskCard({
                 </p>
                 <ul className="space-y-2 text-sm leading-relaxed text-muted-foreground">
                   {task.evidence.map((item) => (
-                    <li key={item.id} className="flex flex-wrap items-baseline gap-2">
-                      <Badge variant="outline">{item.confidence}</Badge>
+                    <li
+                      key={item.id}
+                      className="flex flex-wrap items-baseline gap-2"
+                    >
+                      <Badge variant="outline">
+                        {CONFIDENCE_LABEL[item.confidence] ?? item.confidence}
+                      </Badge>
                       <span className="min-w-0">{item.claim}</span>
                       {item.sourceUrl && (
                         <a
@@ -218,7 +282,11 @@ function TaskCard({
                   setOutcomeOpen(true);
                 }}
               >
-                {pending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
+                {pending ? (
+                  <Loader2 className="animate-spin" />
+                ) : (
+                  <CheckCircle2 />
+                )}
                 Done
               </Button>
               <Button
@@ -272,9 +340,12 @@ function TaskCard({
       <Dialog open={outcomeOpen} onOpenChange={setOutcomeOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{status === "DONE" ? "Record the outcome" : "Mark task done"}</DialogTitle>
+            <DialogTitle>
+              {status === "DONE" ? "Record the outcome" : "Mark task done"}
+            </DialogTitle>
             <DialogDescription>
-              Write down what actually happened. This is an operator record, not a claim that Lumen caused the result.
+              Write down what actually happened. This is an operator record, not
+              a claim that Lumen caused the result.
             </DialogDescription>
           </DialogHeader>
 
@@ -320,14 +391,17 @@ function TaskCard({
           <DialogHeader>
             <DialogTitle>Skip this task</DialogTitle>
             <DialogDescription>
-              The reason is not paperwork — next week&rsquo;s plan reads it, and will not suggest
-              this again.
+              The reason is not paperwork — next week&rsquo;s plan reads it, and
+              will not suggest this again.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4">
             <Field name="skipReason" label="Why are you skipping it?">
-              <Select value={skipReason} onChange={(event) => setSkipReason(event.target.value)}>
+              <Select
+                value={skipReason}
+                onChange={(event) => setSkipReason(event.target.value)}
+              >
                 {SKIP_REASONS.map((reason) => (
                   <option key={reason.value} value={reason.value}>
                     {reason.label}
@@ -390,7 +464,9 @@ export function PlanWorkspace({
   const router = useRouter();
   const [generating, startGenerating] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
-  const [dropped, setDropped] = useState<{ title: string; reason: string }[]>([]);
+  const [dropped, setDropped] = useState<{ title: string; reason: string }[]>(
+    [],
+  );
 
   const generate = () => {
     setMessage(null);
@@ -411,7 +487,8 @@ export function PlanWorkspace({
   };
 
   const done = plan?.tasks.filter((task) => task.status === "DONE").length ?? 0;
-  const skipped = plan?.tasks.filter((task) => task.status === "SKIPPED").length ?? 0;
+  const skipped =
+    plan?.tasks.filter((task) => task.status === "SKIPPED").length ?? 0;
   const total = plan?.tasks.length ?? 0;
 
   return (
@@ -421,11 +498,23 @@ export function PlanWorkspace({
           {plan ? (
             <>
               <p className="text-sm text-muted-foreground">
-                Week of {formatDayShort(plan.weekStart)} · version {plan.version}
+                Week of {formatDayShort(plan.weekStart)} · version{" "}
+                {plan.version}
               </p>
               <p className="font-mono text-[0.625rem] tracking-[0.14em] text-muted-foreground uppercase">
                 {done} done · {skipped} skipped · {total - done - skipped} to do
               </p>
+              {total > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {
+                    plan.tasks.filter(
+                      (task) => provenanceOf(task) !== "assumption",
+                    ).length
+                  }{" "}
+                  of {total} tasks show what they are based on; the rest are AI
+                  suggestions.
+                </p>
+              )}
             </>
           ) : (
             <p className="text-sm text-muted-foreground">No plan yet.</p>
@@ -453,7 +542,10 @@ export function PlanWorkspace({
       )}
 
       {message && (
-        <p role="alert" className="flex items-start gap-2 text-sm text-destructive">
+        <p
+          role="alert"
+          className="flex items-start gap-2 text-sm text-destructive"
+        >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
           {message}
         </p>
@@ -467,7 +559,8 @@ export function PlanWorkspace({
           <ul className="space-y-1 text-sm text-muted-foreground">
             {dropped.map((item, index) => (
               <li key={index}>
-                <span className="text-foreground">{item.title}</span> — {item.reason}
+                <span className="text-foreground">{item.title}</span> —{" "}
+                {item.reason}
               </li>
             ))}
           </ul>
