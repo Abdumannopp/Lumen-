@@ -1,3 +1,5 @@
+> **HISTORICAL — written for the local single-user MVP (Phase 20, before accounts, workspaces, billing and PostgreSQL).** It is kept as a record. For the current state read `SAAS_READINESS_AUDIT.md` and `CLAUDE.md`; defects listed here as open may have been fixed since.
+
 # LUMEN — Local Production Readiness Audit
 
 Phase 20. Audit of the complete local MVP: what works, what does not, how to run
