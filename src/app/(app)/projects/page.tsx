@@ -1,14 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FolderPlus, Layers } from "lucide-react";
+import { FolderPlus, Layers, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
 import { ProjectCard } from "@/components/projects/project-card";
 import { Button } from "@/components/ui/button";
 import { getActiveProject, listProjects } from "@/lib/projects/queries";
 import { db } from "@/lib/db";
-import { computeCompletion, toBusinessProfileRecord } from "@/lib/business-profile/queries";
+import {
+  computeCompletion,
+  toBusinessProfileRecord,
+} from "@/lib/business-profile/queries";
 
 export const metadata: Metadata = {
   title: "Projects",
@@ -33,18 +37,26 @@ export default async function ProjectsPage() {
     where: { projectId: { in: projects.map((project) => project.id) } },
   });
   const profileByProject = new Map(
-    profiles.map((profile) => [profile.projectId, toBusinessProfileRecord(profile)]),
+    profiles.map((profile) => [
+      profile.projectId,
+      toBusinessProfileRecord(profile),
+    ]),
   );
 
   const active = projects.filter((project) => project.archivedAt === null);
   const archived = projects.filter((project) => project.archivedAt !== null);
+  const completionOf = (project: (typeof projects)[number]) =>
+    computeCompletion(project, profileByProject.get(project.id) ?? null);
+  const profilesComplete = active.filter(
+    (project) => completionOf(project).isComplete,
+  ).length;
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Workspace"
         title="Projects"
-        description="Each project is a separate business. Everything LUMEN records belongs to one of them."
+        description="Each project is a separate business, with its own profile, plan, content and results."
         actions={
           projects.length > 0 ? (
             <Button asChild>
@@ -56,6 +68,19 @@ export default async function ProjectsPage() {
           ) : null
         }
       />
+
+      {projects.length > 0 && (
+        <SummaryBand
+          eyebrow="Your workspace"
+          headline="A clear view of every business."
+          description="Each project keeps its own profile, weekly plan, content and performance."
+          stats={[
+            { label: "Active projects", value: active.length },
+            { label: "Profiles complete", value: profilesComplete },
+            { label: "Archived", value: archived.length },
+          ]}
+        />
+      )}
 
       {projects.length === 0 ? (
         <EmptyState
@@ -73,32 +98,46 @@ export default async function ProjectsPage() {
         />
       ) : (
         <div className="space-y-10">
-          <section className="space-y-4">
+          <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {active.length === 0 ? (
-              <EmptyState
-                icon={<Layers className="size-5" />}
-                title="Everything is archived"
-                description="Restore a project below, or create a new one to start working again."
-                action={
-                  <Button asChild variant="outline">
-                    <Link href="/projects/new">
-                      <FolderPlus />
-                      New project
-                    </Link>
-                  </Button>
-                }
-              />
-            ) : (
-              active.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  isActive={project.id === activeProject?.id}
-                  profileComplete={
-                    computeCompletion(project, profileByProject.get(project.id) ?? null).isComplete
+              <div className="col-span-full">
+                <EmptyState
+                  icon={<Layers className="size-5" />}
+                  title="Everything is archived"
+                  description="Restore a project below, or create a new one to start working again."
+                  action={
+                    <Button asChild variant="outline">
+                      <Link href="/projects/new">
+                        <FolderPlus />
+                        New project
+                      </Link>
+                    </Button>
                   }
                 />
-              ))
+              </div>
+            ) : (
+              <>
+                {active.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    isActive={project.id === activeProject?.id}
+                    completion={completionOf(project)}
+                  />
+                ))}
+                <Link
+                  href="/projects/new"
+                  className="flex min-h-56 flex-col items-center justify-center gap-3 rounded-[var(--radius)] border border-dashed border-border-strong p-6 text-center transition-colors hover:border-primary/40 hover:bg-primary/5"
+                >
+                  <span className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary">
+                    <Plus className="size-5" />
+                  </span>
+                  <span className="font-medium">Create a project</span>
+                  <span className="text-xs text-muted-foreground">
+                    Add another business or initiative
+                  </span>
+                </Link>
+              </>
             )}
           </section>
 
@@ -107,9 +146,15 @@ export default async function ProjectsPage() {
               <h2 className="font-mono text-[0.6875rem] tracking-[0.18em] text-muted-foreground uppercase">
                 Archived · {archived.length}
               </h2>
-              {archived.map((project) => (
-                <ProjectCard key={project.id} project={project} isActive={false} />
-              ))}
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {archived.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    isActive={false}
+                  />
+                ))}
+              </div>
             </section>
           )}
         </div>
