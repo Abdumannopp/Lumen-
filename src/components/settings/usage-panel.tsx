@@ -35,6 +35,7 @@ export function UsagePanel({ usage }: { usage: UsageSummary }) {
   const { allowance } = usage;
   const usedFraction = allowance.limit > 0 ? Math.min(1, allowance.used / allowance.limit) : 0;
   const renews = allowance.periodEnd.toISOString().slice(0, 10);
+  const trial = allowance.plan === "trial";
 
   return (
     <Card>
@@ -47,7 +48,9 @@ export function UsagePanel({ usage }: { usage: UsageSummary }) {
               </span>{" "}
               of {allowance.limit} AI actions left
             </p>
-            <p className="text-xs text-muted-foreground">Renews {renews}</p>
+            <p className="text-xs text-muted-foreground">
+              {trial ? "Free trial, does not renew" : `Renews ${renews}`}
+            </p>
           </div>
 
           <div
@@ -63,11 +66,17 @@ export function UsagePanel({ usage }: { usage: UsageSummary }) {
 
           {allowance.exhausted && (
             <p className="text-sm text-destructive">
-              The allowance is spent. Nothing will be sent to the AI provider until it renews.
+              {trial
+                ? "The free trial allowance is spent and does not renew. Subscribe in Settings to continue."
+                : "The allowance is spent. Nothing will be sent to the AI provider until it renews."}
             </p>
           )}
           {!allowance.exhausted && usage.low && (
-            <p className="text-sm text-warning">Running low. It renews on {renews}.</p>
+            <p className="text-sm text-warning">
+              {trial
+                ? "Running low. The free trial does not renew; subscribe in Settings to keep going."
+                : `Running low. It renews on ${renews}.`}
+            </p>
           )}
         </div>
 

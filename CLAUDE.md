@@ -358,9 +358,20 @@ mismatched and stale signatures.
 - `Entitlement.used` is a counter, not a count of AgentRun rows. Deriving it
   would let the limit be reset by deleting history, which the product has a
   button for.
-- The usage period rolls forward on first use after it ends. No cron: a limit
-  that depends on a scheduled job stops existing when the job does, and in the
-  direction that costs money.
+- **The free trial is 50 actions, once, for the life of the workspace**
+  (`Entitlement.trialUsed`; never reset). A workspace that is not on a paid plan
+  reads `trialUsed` against `TRIAL_AI_RUNS`. `Entitlement.used` counts only the
+  paid window: Paddle's renewal webhook resets it, and `getAllowance` rolls a
+  late window forward by whole calendar months (`addUtcMonthClamped`, so 31
+  January + 1 month is 28 February, never 3 March) — for paid workspaces only,
+  so the roll can never refill a trial. Pause and cancel leave both counters
+  alone: resuming gives back nothing, and the workspace falls back to exactly
+  the trial it never spent. `claimRun` returns a `QuotaClaim`; its `refund()`
+  works once however many paths call it, and not at all after the paid window
+  has rolled. Parallel requests are safe because the check and the increment
+  are one conditional UPDATE (`e2e-usage.sh` 13b fires 12 at once).
+- `npm run test:unit` runs the pure-function tests in `scripts/unit/` with
+  Node's built-in runner (no dependency), once per timezone.
 - Costs in `src/lib/usage/pricing.ts` are real rates read from vendor pages on
   the date recorded beside each one, and they go stale silently. Everything
   computed from them is labelled an estimate. Re-check before pricing anything.

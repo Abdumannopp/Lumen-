@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { requireWorkspace, requireWorkspaceOwner } from "@/lib/auth/dal";
 import { logger } from "@/lib/logger";
 import { getProvider } from "@/lib/ai/providers";
-import { claimRun, refundRun, QuotaExceededError } from "@/lib/usage/quota";
+import { claimRun, type QuotaClaim, QuotaExceededError } from "@/lib/usage/quota";
 import { FAILED_RUNS_COUNT_AGAINST_QUOTA } from "@/config/usage";
 import { exportBackup, inspectBackup, restoreBackup, type BackupSummary } from "@/lib/settings/backup";
 import { CURRENCY_VALUES } from "@/config/business-profile";
@@ -128,8 +128,10 @@ export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
   const provider = getProvider();
   const startedAt = Date.now();
 
+  let claim: QuotaClaim;
+
   try {
-    await claimRun(workspaceId);
+    claim = await claimRun(workspaceId);
   } catch (error) {
     if (error instanceof QuotaExceededError) {
       return { ok: false, provider: provider.id, message: error.message };
@@ -170,7 +172,7 @@ export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
     // The call reached the vendor and failed there, which is the same shape as
     // a failed agent run — so it is refunded on the same policy, not always:
     // see FAILED_RUNS_COUNT_AGAINST_QUOTA in src/config/usage.ts.
-    if (!FAILED_RUNS_COUNT_AGAINST_QUOTA) await refundRun(workspaceId);
+    if (!FAILED_RUNS_COUNT_AGAINST_QUOTA) await claim.refund();
 
     return {
       ok: false,

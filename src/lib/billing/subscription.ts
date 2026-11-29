@@ -6,6 +6,7 @@ import { getServerEnv } from "@/lib/env";
 import { PAID_STATUSES, PLAN } from "@/config/billing";
 import { PRODUCT_EVENTS, trackProductEvent } from "@/lib/product-analytics/events";
 import { AI_RUNS_KEY, TRIAL_AI_RUNS } from "@/config/usage";
+import { addUtcMonthClamped } from "@/lib/date";
 import {
   priceIdFromEvent,
   workspaceIdFromEvent,
@@ -114,18 +115,15 @@ async function applyEntitlementWithClient(
   periodStart: Date | null,
   periodEnd: Date | null,
 ): Promise<number> {
-  const limit = PAID_STATUSES.includes(status) ? PLAN.aiRuns : TRIAL_AI_RUNS;
+  const paid = PAID_STATUSES.includes(status);
+  const limit = paid ? PLAN.aiRuns : TRIAL_AI_RUNS;
   const now = new Date();
   const effectiveStart = periodStart ?? now;
-  const effectiveEnd = periodEnd ?? (() => {
-    const end = new Date(effectiveStart);
-    end.setUTCMonth(end.getUTCMonth() + 1);
-    return end;
-  })();
+  const effectiveEnd = periodEnd ?? addUtcMonthClamped(effectiveStart);
 
   const existing = await dbClient.entitlement.findUnique({
     where: { workspaceId_key: { workspaceId, key: AI_RUNS_KEY } },
-    select: { id: true, used: true, periodStart: true, periodEnd: true },
+    select: { id: true, periodStart: true },
   });
 
   if (!existing) {
@@ -135,6 +133,7 @@ async function applyEntitlementWithClient(
         key: AI_RUNS_KEY,
         limit,
         used: 0,
+        trialUsed: 0,
         periodStart: effectiveStart,
         periodEnd: effectiveEnd,
       },
@@ -142,16 +141,25 @@ async function applyEntitlementWithClient(
     return limit;
   }
 
-  // Paddle's billing period is authoritative. A renewal moves the window and
-  // resets the meter exactly once. Without this, a customer's `used` count
-  // would carry across paid months until a product request happened to roll it.
-  const newPeriod = effectiveStart.getTime() > existing.periodStart.getTime();
+  // Not paying (pause, cancel): only the limit changes. `used` is left as it
+  // is so resuming gives nothing back, and `trialUsed` is left as it is so the
+  // workspace gets exactly the trial it never spent — no more.
+  if (!paid) {
+    await dbClient.entitlement.update({ where: { id: existing.id }, data: { limit } });
+    return limit;
+  }
+
+  // Paying. Paddle's billing period is authoritative: a renewal, or a first
+  // purchase after a trial or a cancellation, opens a new window and starts the
+  // paid meter at zero exactly once. Resuming inside the same window keeps what
+  // was already spent in it.
+  const newWindow = effectiveStart.getTime() > existing.periodStart.getTime();
 
   await dbClient.entitlement.update({
     where: { id: existing.id },
     data: {
       limit,
-      ...(newPeriod
+      ...(newWindow
         ? { used: 0, periodStart: effectiveStart, periodEnd: effectiveEnd }
         : periodStart
           ? { periodStart: effectiveStart, periodEnd: effectiveEnd }

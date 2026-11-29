@@ -330,12 +330,14 @@ checkeq "payment failed: past due keeps access" "PAST_DUE" "$(status_of)"; check
 send "$(event evt_l_pause subscription.paused paused "$WS" sub_l)" > /dev/null
 checkeq "paused"                           "PAUSED" "$(status_of)";   checkeq "  falls to the trial limit" "50" "$(limit_of)"
 checkeq "  and what was spent is not given back" "40" "$(used_of)"
+checkeq "  the paused workspace gets back only the trial it never spent" "0" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$WS';")"
 send "$(event evt_l_resume subscription.resumed active "$WS" sub_l)" > /dev/null
 checkeq "resumed"                          "ACTIVE" "$(status_of)";   checkeq "  limit 500" "500" "$(limit_of)"
 checkeq "  and the meter was not reset by resuming" "40" "$(used_of)"
 send "$(event evt_l_cancel subscription.canceled canceled "$WS" sub_l)" > /dev/null
 checkeq "canceled"                         "CANCELED" "$(status_of)"; checkeq "  trial limit" "50" "$(limit_of)"
 checkeq "  spent actions are kept, not refunded" "40" "$(used_of)"
+checkeq "  a cancel never refills the trial: trial counter untouched" "0" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$WS';")"
 send "$(event evt_l_new subscription.created active "$WS" sub_l2)" > /dev/null
 checkeq "subscribing again with a new subscription id" "ACTIVE" "$(status_of)"
 checkeq "  is accepted after a cancellation"           "sub_l2" "$($PSQL "SELECT \"providerSubscriptionId\" FROM subscriptions WHERE \"workspaceId\"='$WS';")"

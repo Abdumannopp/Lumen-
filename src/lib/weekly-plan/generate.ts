@@ -282,7 +282,7 @@ export async function generateWeeklyPlan(
       return {
         ok: false,
         quotaExceeded: true,
-        message: `This workspace has used all ${error.allowance.limit} of its AI actions for the month. The allowance renews on ${error.allowance.periodEnd.toISOString().slice(0, 10)}.`,
+        message: error.userMessage,
       };
     }
 

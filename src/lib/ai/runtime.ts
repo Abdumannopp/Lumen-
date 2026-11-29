@@ -9,7 +9,7 @@ import { jsonInstruction, parseStructuredOutput } from "@/lib/ai/structured-outp
 import { ProjectContextBuilder, countIncluded, renderAgentContext } from "@/lib/ai/context-builder";
 import type { Agent, AgentInput, AgentOutput } from "@/lib/ai/types";
 import { estimateCost } from "@/lib/usage/pricing";
-import { claimRun, refundRun } from "@/lib/usage/quota";
+import { claimRun, type QuotaClaim } from "@/lib/usage/quota";
 import { FAILED_RUNS_COUNT_AGAINST_QUOTA } from "@/config/usage";
 
 /**
@@ -135,7 +135,7 @@ export async function runAgent<TPayload, TResult>(
 
   // Claimed before the provider is reached. Throws QuotaExceededError, which
   // callers report as "you are out of allowance" rather than as a failure.
-  if (options.workspaceId) await claimRun(options.workspaceId);
+  const claim: QuotaClaim | null = options.workspaceId ? await claimRun(options.workspaceId) : null;
 
   // Context is gathered once and reused across attempts: a retry is the same
   // question asked again, not a different one.
@@ -150,7 +150,7 @@ export async function runAgent<TPayload, TResult>(
       .include(...agent.contextSources)
       .build();
   } catch (error) {
-    if (options.workspaceId) await refundRun(options.workspaceId);
+    await claim?.refund();
     throw error;
   }
 
@@ -177,7 +177,7 @@ export async function runAgent<TPayload, TResult>(
   } catch (error) {
     // The unique index on idempotencyKey caught a request that raced past the
     // check above. Nothing was spent, so the claim goes back.
-    if (options.workspaceId) await refundRun(options.workspaceId);
+    await claim?.refund();
     throw error;
   }
 
@@ -286,8 +286,8 @@ export async function runAgent<TPayload, TResult>(
    */
   const reachedProvider = attempts > 0;
 
-  if (options.workspaceId && !(reachedProvider && FAILED_RUNS_COUNT_AGAINST_QUOTA)) {
-    await refundRun(options.workspaceId);
+  if (!(reachedProvider && FAILED_RUNS_COUNT_AGAINST_QUOTA)) {
+    await claim?.refund();
   }
 
   await db.agentRun.update({

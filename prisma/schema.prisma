@@ -405,7 +405,18 @@ model Entitlement {
   /// A stable machine-readable name, e.g. "ai.runs.monthly".
   key   String
   limit Int
-  used  Int @default(0)
+
+  /// Actions spent in the current PAID billing window. Reset by a renewal;
+  /// left alone while the plan is paused or canceled, so resuming does not
+  /// give back what was spent. Not what a trial workspace reads — see
+  /// `trialUsed`.
+  used Int @default(0)
+
+  /// Actions spent from the one-time free trial allowance, for the whole life
+  /// of the workspace. It never resets: a workspace that is not paying reads
+  /// this counter against the trial limit, and paid use does not touch it, so
+  /// whatever trial is left when a plan ends is exactly what was never spent.
+  trialUsed Int @default(0)
 
   /// The window `used` counts. Rolled forward on first use after it ends,
   /// rather than by a scheduled job — a limit that depends on cron running is

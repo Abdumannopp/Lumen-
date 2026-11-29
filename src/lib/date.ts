@@ -128,3 +128,28 @@ export function endOfDay(value: Date): Date {
   date.setUTCHours(23, 59, 59, 999);
   return date;
 }
+
+/**
+ * `date` plus `months` calendar months, in UTC, clamped to the target month's
+ * last day.
+ *
+ * `setUTCMonth(getUTCMonth() + 1)` on 31 January asks for "31 February" and
+ * JavaScript resolves that to 3 March, so a billing window that started on the
+ * 31st ended two days late and drifted from then on. This returns 28 February
+ * (29 in a leap year) instead. The time of day is kept.
+ */
+export function addUtcMonthClamped(date: Date, months = 1): Date {
+  const result = new Date(date.getTime());
+  const day = result.getUTCDate();
+
+  // Move to the 1st first, so the month arithmetic cannot overflow.
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() + months);
+
+  const lastDay = new Date(
+    Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  result.setUTCDate(Math.min(day, lastDay));
+
+  return result;
+}

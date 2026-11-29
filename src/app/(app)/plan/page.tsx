@@ -66,7 +66,9 @@ export default async function PlanPage() {
   const blockedReason = !profileComplete
     ? "Finish the business profile first. A plan built on half an answer is a plan for a business that does not exist."
     : allowance.exhausted
-      ? `This workspace has used all ${allowance.limit} of its AI actions this month. The allowance renews on ${allowance.periodEnd.toISOString().slice(0, 10)}.`
+      ? allowance.plan === "trial"
+        ? `This workspace has used all ${allowance.limit} of its free AI actions. The free trial does not renew. Subscribe in Settings to continue.`
+        : `This workspace has used all ${allowance.limit} of its AI actions this month. The allowance renews on ${allowance.periodEnd.toISOString().slice(0, 10)}.`
       : undefined;
 
   return (
