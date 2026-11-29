@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  FileText,
   BarChart3,
   Wallet,
   Compass,
@@ -61,6 +62,7 @@ export const appNavigation: NavSection[] = [
     items: [
       { label: "Budget", href: "/budget", icon: Wallet },
       { label: "Analytics", href: "/analytics", icon: BarChart3 },
+      { label: "Reports", href: "/reports", icon: FileText },
       { label: "Growth", href: "/growth", icon: Sprout },
     ],
   },
