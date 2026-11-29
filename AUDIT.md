@@ -190,7 +190,7 @@ Honest list. None of these are hidden in the interface.
   machine's.
 - **The `/api/ai/selftest` route ships enabled** but is hard-gated to the mock
   provider, so it cannot reach a real vendor or spend anything.
-- **The Gemini and Anthropic happy paths are unverified against a live API.**
+- **The Gemini, OpenAI and Anthropic happy paths are unverified against a live API.**
   Request construction, error conversion, sanitisation and the settings display
   were exercised, but this environment's egress proxy blocks the vendor hosts,
   so a successful completion has not been seen; confirming one needs a real key
@@ -234,12 +234,16 @@ text, so the product can be explored with no key and no cost.
 
 **For real AI output**
 
-Two options. Gemini has a free tier and needs no credit card.
+Three options. Gemini has a free tier and needs no credit card.
 
 ```bash
 # Google Gemini — free tier (key: aistudio.google.com/apikey)
 AI_PROVIDER="gemini"
 GOOGLE_API_KEY="..."
+
+# OpenAI — paid (key: platform.openai.com/api-keys)
+AI_PROVIDER="openai"
+OPENAI_API_KEY="sk-..."
 
 # Anthropic — paid
 AI_PROVIDER="anthropic"

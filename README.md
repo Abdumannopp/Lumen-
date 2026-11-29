@@ -668,13 +668,15 @@ Provider-agnostic and server-side only. No AI key is ever readable from a client
 bundle: provider selection lives in server env, and `getServerEnv()` throws if
 called in the browser.
 
-**Three providers, one contract.** `mock` (no key, used by every test),
-`gemini` (free tier, no credit card) and `anthropic` (paid). Adding a provider
+**Four providers, one contract.** `mock` (no key, used by every test),
+`gemini` (Gemini 3.8 Flash; free tier, no credit card), `openai` (GPT-6 Luna,
+paid) and `anthropic` (Claude Haiku 5.5, paid). Adding a provider
 takes one file and one line in the registry; every agent, the runtime, the
 retries and the test suite stay untouched, which is what the abstraction is
 for. Gemini is put into native JSON mode, so the model is constrained to
-parseable output; Anthropic relies on the prompt instruction and
-salvage-then-validate parsing. Groq and OpenRouter were removed on 2026-11-29
+parseable output, and OpenAI's JSON mode is on whenever the prompt asks for
+JSON; Anthropic relies on the prompt instruction and salvage-then-validate
+parsing. Groq and OpenRouter were removed on 2026-11-29
 by founder decision.
 
 Which key is required is validated at boot against the selected provider, so a

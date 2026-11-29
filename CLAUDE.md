@@ -456,12 +456,18 @@ mismatched and stale signatures.
   above, different symptom. Not fixed here — matching redirect()'s own
   accepted streaming limitation elsewhere in this file — but worth knowing
   before relying on the status code specifically, anywhere in the app.
-- **AI providers are `mock`, `gemini` and `anthropic`.** Groq and OpenRouter
-  were removed on 2026-11-29 by founder decision (code, env keys, pricing,
-  docs). The Anthropic adapter sends no `temperature` — current Claude models
-  reject sampling parameters with a 400 — and defaults to `claude-haiku-5-5`.
-  Live calls to either real provider are not verified from this sandbox; the
-  vendor hosts are blocked here.
+- **AI providers are `mock`, `anthropic`, `openai` and `gemini`** (founder
+  decision 2026-11-29; Groq and OpenRouter were removed). Defaults, each read
+  from the vendor's own docs that day: `claude-haiku-5-5`, `gpt-6-luna`
+  (Responses API) and `gemini-3.8-flash` (`generateContent`, which Google now
+  calls legacy but fully supported). None of the three sends `temperature`
+  (Claude rejects it, Gemini 3.6+ ignores it with a warning, OpenAI's
+  reasoning models are tuned by effort instead). OpenAI and Gemini think
+  before answering and bill thinking as output: both run at low effort/level
+  and add 8000 tokens to `max_output_tokens` so thinking cannot crowd out the
+  JSON. **`pricing.ts` must be updated on 2027-01-01**: Gemini 3.8 Flash goes
+  from $0.75 / $3.75 to $1.50 / $7.50 per MTok. The adapters were tested
+  against stubbed responses only; a live call to any vendor needs a real key.
 - `Invite.workspaceId` / `invitedById` / `acceptedByUserId` and
   `Feedback.workspaceId` / `userId` are plain columns with no `@relation` and
   no `onDelete`, unlike `AuditEvent`, which cascades. Currently unreachable —
