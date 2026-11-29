@@ -20,7 +20,9 @@ export DB_PATH="${LUMEN_DB:-prisma/lumen.db}"
 # The founder address comes from .env rather than being hardcoded here, so
 # this suite fails loudly — not silently as "not a founder" — if a deployment
 # ever runs it without FOUNDER_EMAILS configured to match.
-FOUNDER_EMAIL=$(grep '^FOUNDER_EMAILS=' .env | head -1 | cut -d= -f2- | tr -d '"' | cut -d, -f1 | xargs)
+# The server's own value: the environment first (CI sets it there and has no
+# .env), then .env, the same order scripts/db.sh uses for DATABASE_URL.
+FOUNDER_EMAIL=$(printf '%s' "${FOUNDER_EMAILS:-$(grep '^FOUNDER_EMAILS=' .env 2>/dev/null | head -1 | cut -d= -f2-)}" | tr -d '"' | cut -d, -f1 | xargs)
 if [ -z "$FOUNDER_EMAIL" ]; then
   echo "FATAL  .env has no FOUNDER_EMAILS — this suite has no founder to test with." >&2
   exit 1

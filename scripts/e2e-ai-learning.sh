@@ -58,7 +58,9 @@ checkeq "AI runs remain project-scoped" "0" "$($PSQL "SELECT count(*) FROM agent
 # scripts/e2e-beta.sh asserts exactly that. So this signs in the first
 # FOUNDER_EMAILS address the same way e2e-beta.sh does — no invite, same
 # password — and leaves the suite account's own session untouched.
-FOUNDER_EMAIL=$(grep '^FOUNDER_EMAILS=' .env | head -1 | cut -d= -f2- | tr -d '"' | cut -d, -f1 | xargs)
+# The server's own value: the environment first (CI sets it there and has no
+# .env), then .env, the same order scripts/db.sh uses for DATABASE_URL.
+FOUNDER_EMAIL=$(printf '%s' "${FOUNDER_EMAILS:-$(grep '^FOUNDER_EMAILS=' .env 2>/dev/null | head -1 | cut -d= -f2-)}" | tr -d '"' | cut -d, -f1 | xargs)
 FOUNDER_JAR=/tmp/lumen-ai-learning-founder-jar.txt
 if [ -z "$FOUNDER_EMAIL" ]; then
   echo "  FAIL  admin exposes evaluation surface (.env has no FOUNDER_EMAILS)"; fail=$((fail+1))
