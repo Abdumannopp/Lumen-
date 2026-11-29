@@ -60,6 +60,12 @@ const TABLES = [
   "conversations",
   "messages",
   "agentRuns",
+  // The weekly plan is the product: its tasks, DONE/SKIPPED marks and the
+  // evidence behind each task. Restore empties the projects (and so, by cascade,
+  // these), so leaving them out of the archive destroyed them for good.
+  "weeklyPlans",
+  "marketingTasks",
+  "evidence",
 ] as const;
 
 export const backupSchema = z.object({
@@ -86,7 +92,7 @@ export async function exportBackup(): Promise<{ json: string; summary: BackupSum
 
   // Every table below projects reaches the workspace through its project, so
   // one predicate scopes all of them. Written once and reused rather than
-  // repeated eighteen times, because eighteen copies is eighteen chances for
+  // repeated once per table, because every copy is a chance for
   // one of them to be missing.
   const owned = { project: { workspaceId } };
 
@@ -112,6 +118,9 @@ export async function exportBackup(): Promise<{ json: string; summary: BackupSum
   data.conversations = await db.conversation.findMany({ where: owned });
   data.messages = await db.message.findMany({ where: { conversation: owned } });
   data.agentRuns = await db.agentRun.findMany({ where: owned });
+  data.weeklyPlans = await db.weeklyPlan.findMany({ where: owned });
+  data.marketingTasks = await db.marketingTask.findMany({ where: { plan: owned } });
+  data.evidence = await db.evidence.findMany({ where: { task: { plan: owned } } });
 
   const settings = await db.settings.findUnique({ where: { workspaceId } });
 
@@ -264,7 +273,7 @@ export interface RestoreResult {
  * This is the release blocker adversarial QA found: `restoreBackup` forced
  * `workspaceId` on the `projects` table it inserted, but trusted the
  * `projectId` (and, transitively, `strategyId` / `segmentId` /
- * `conversationId`) on the other seventeen tables exactly as the archive
+ * `conversationId`) on the other tables exactly as the archive
  * wrote them. A crafted archive containing one `contentItems` row whose
  * `projectId` named a real project in a *different* workspace landed that row
  * there — proven by planting one and finding it under the victim's project
@@ -355,6 +364,11 @@ function untrustedReferenceCount(data: BackupArchive["data"]): number {
   scan(data.conversations, "projectId", projectIds, conversationIds);
   scan(data.messages, "conversationId", conversationIds);
   scan(data.agentRuns, "projectId", projectIds);
+  const planIds = new Set<string>();
+  scan(data.weeklyPlans, "projectId", projectIds, planIds);
+  const taskIds = new Set<string>();
+  scan(data.marketingTasks, "planId", planIds, taskIds);
+  scan(data.evidence, "taskId", taskIds);
 
   return untrusted;
 }
@@ -486,6 +500,16 @@ export async function restoreBackup(raw: string): Promise<RestoreResult> {
       );
       await insert(archive.data.messages, (data) => tx.message.create({ data: data as never }));
       await insert(archive.data.agentRuns, (data) => tx.agentRun.create({ data: data as never }));
+
+      // A plan row also carries a workspaceId; it is forced to this workspace
+      // exactly as the project's is, never read from the file.
+      await insert(archive.data.weeklyPlans, (data) =>
+        tx.weeklyPlan.create({ data: { ...data, workspaceId } as never }),
+      );
+      await insert(archive.data.marketingTasks, (data) =>
+        tx.marketingTask.create({ data: data as never }),
+      );
+      await insert(archive.data.evidence, (data) => tx.evidence.create({ data: data as never }));
 
       if (archive.settings) {
         // The archive carries the id and workspace it was written with. Both

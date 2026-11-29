@@ -366,6 +366,14 @@ mismatched and stale signatures.
   per workspace; unlike the credential limits it is not exempt for the local
   auth provider, so suites that burst must clear `rate_limit_buckets` first.
   Dev/selftest endpoints validate their JSON with Zod.
+- **Database integrity (stage 5).** `npm run db:check-migrations` builds two
+  scratch databases (migrations on an empty one; the generated DDL on another)
+  and requires both to equal `schema.prisma`, RLS included, and a second
+  `migrate deploy` to change nothing. Backup/restore now includes `weeklyPlans`,
+  `marketingTasks` and `evidence`: before, restore cascaded them away and never
+  brought them back (`e2e-settings.sh` section 12). Still outside the backup on
+  purpose: `ai_attempts`, `product_events`, billing and entitlements. Archives
+  written before this change have no plans and restoring one still empties them.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must

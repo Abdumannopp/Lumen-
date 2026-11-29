@@ -12,6 +12,7 @@
     "db:generate": "prisma generate",
     "db:sql": "node scripts/generate-sql.mjs",
     "db:drift": "node scripts/check-drift.mjs",
+    "db:check-migrations": "bash scripts/check-migrations.sh",
     "db:import": "node scripts/migrate-sqlite-to-postgres.mjs",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

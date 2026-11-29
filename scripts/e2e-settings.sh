@@ -167,6 +167,31 @@ checkeq "project survives"   "1" "$($PSQL "SELECT count(*) FROM projects WHERE i
 call "$ID_CLEAR" "[\"restored-1\",\"Restored Project\"]" > /dev/null
 checkeq "project cleared" "0" "$($PSQL "SELECT count(*) FROM projects WHERE id='restored-1';")"
 
+echo "===== 12. THE WEEKLY PLAN SURVIVES A BACKUP AND A RESTORE ====="
+# The weekly plan is the product. Restore empties the projects, and the plan
+# cascades from them, so a backup that leaves plans out destroys them for good.
+T='2026-08-01T00:00:00.000Z'
+mkplan() { # mkplan <task-planId> — archive with one project, plan, task and evidence row
+  node -e "console.log(JSON.stringify({lumenBackupVersion:1,exportedAt:'$T',settings:null,data:{
+    projects:[{id:'rt-proj',name:'Round Trip',industry:'saas',country:'GB',targetMarkets:[],businessStage:'IDEA',primaryGoal:'AWARENESS',createdAt:'$T',updatedAt:'$T',archivedAt:null,website:null,description:null}],
+    weeklyPlans:[{id:'rt-plan',workspaceId:'some-other-workspace',projectId:'rt-proj',version:1,status:'ACTIVE',weekStart:'$T',inputHash:'h',model:'mock-model-1',promptVersion:'weekly-plan/1',agentRunId:null,createdAt:'$T',updatedAt:'$T'}],
+    marketingTasks:[{id:'rt-task',planId:'$1',title:'Round trip task',why:'w',steps:['a','b'],channel:'SEO',priority:'HIGH',expectedResult:'r',position:0,status:'DONE',completedAt:'$T',completionNote:'did it',skippedAt:null,skipReason:null,createdAt:'$T',updatedAt:'$T'}],
+    evidence:[{id:'rt-ev',taskId:'rt-task',claim:'A claim',sourceUrl:null,sourceTitle:null,fetchedAt:null,confidence:'LOW',createdAt:'$T'}]}}))"
+}
+RT=$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$(mkplan rt-plan)")
+call "$ID_RESTORE" "[$RT,\"REPLACE\"]" > /dev/null
+checkeq "the plan came back"            "1" "$($PSQL "SELECT count(*) FROM weekly_plans WHERE id='rt-plan';")"
+checkeq "forced into THIS workspace, not the file's" "$LUMEN_WORKSPACE_ID" "$($PSQL "SELECT \"workspaceId\" FROM weekly_plans WHERE id='rt-plan';")"
+checkeq "its task came back with the DONE mark and note" "DONE|did it" "$($PSQL "SELECT status||'|'||\"completionNote\" FROM marketing_tasks WHERE id='rt-task';")"
+checkeq "and the evidence behind it" "1" "$($PSQL "SELECT count(*) FROM evidence WHERE id='rt-ev';")"
+OUT=$(call "$ID_EXPORT" "[]")
+check   "a fresh export carries the plan"  "Round trip task" "$OUT"
+BADRT=$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$(mkplan victim-plan)")
+OUT=$(call "$ID_RESTORE" "[$BADRT,\"REPLACE\"]")
+check   "a task naming a plan the file lacks is refused" "cannot be verified" "$OUT"
+checkeq "and the earlier data is untouched" "1" "$($PSQL "SELECT count(*) FROM marketing_tasks WHERE id='rt-task';")"
+$PSQL "DELETE FROM projects WHERE id='rt-proj';" > /dev/null
+
 echo
 echo "===== RESULT: $pass passed, $fail failed ====="
 [ "$fail" -eq 0 ]
