@@ -54,6 +54,15 @@ export const MODEL_RATES: Record<string, ModelRate> = {
     source: "platform.claude.com",
   },
 
+  // OpenAI — platform.openai.com/docs/models/gpt-6-luna. Prompts over 272K
+  // input tokens bill at 2x input / 1.5x output, which this table ignores.
+  "gpt-6-luna": {
+    inputPerMTok: 0.1,
+    outputPerMTok: 0.5,
+    checkedOn: "2026-11-29",
+    source: "platform.openai.com",
+  },
+
   // Google — ai.google.dev/gemini-api/docs/pricing, paid tier
   "gemini-2.5-flash": {
     inputPerMTok: 0.3,

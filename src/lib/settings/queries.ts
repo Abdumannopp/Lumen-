@@ -67,6 +67,7 @@ export async function getAiStatus() {
   // the one actually in use rather than against Anthropic's alone.
   const keyByProvider: Record<string, string | undefined> = {
     anthropic: env.ANTHROPIC_API_KEY,
+    openai: env.OPENAI_API_KEY,
     gemini: env.GOOGLE_API_KEY,
   };
 

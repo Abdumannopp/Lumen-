@@ -157,7 +157,7 @@ export async function testAiConnectionAction(): Promise<ConnectionTestResult> {
       latencyMs,
       message:
         provider.id === "mock"
-          ? "The mock provider answered. Set AI_PROVIDER to gemini or anthropic with a key for real analysis."
+          ? "The mock provider answered. Set AI_PROVIDER to gemini, openai or anthropic with a key for real analysis."
           : "The provider answered.",
     };
   } catch (error) {

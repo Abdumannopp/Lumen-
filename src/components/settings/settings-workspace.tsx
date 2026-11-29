@@ -385,6 +385,9 @@ export function SettingsWorkspace({
                 <span className="font-mono">GOOGLE_API_KEY</span> — free, no card, widest daily
                 allowance. Note that Google may use free-tier prompts to improve their products.
                 <br />
+                <span className="font-mono">AI_PROVIDER=&quot;openai&quot;</span> +{" "}
+                <span className="font-mono">OPENAI_API_KEY</span> — paid.
+                <br />
                 <span className="font-mono">AI_PROVIDER=&quot;anthropic&quot;</span> +{" "}
                 <span className="font-mono">ANTHROPIC_API_KEY</span> — paid.
               </p>

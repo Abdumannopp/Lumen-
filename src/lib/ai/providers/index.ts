@@ -4,6 +4,7 @@ import { getServerEnv } from "@/lib/env";
 import type { AIProvider } from "@/lib/ai/types";
 import { AnthropicProvider } from "@/lib/ai/providers/anthropic";
 import { GeminiProvider } from "@/lib/ai/providers/gemini";
+import { OpenAIProvider } from "@/lib/ai/providers/openai";
 import { MockProvider } from "@/lib/ai/providers/mock";
 
 /**
@@ -32,6 +33,9 @@ export function getProvider(): AIProvider {
       break;
     case "gemini":
       cached = new GeminiProvider(env.GOOGLE_API_KEY as string, env.AI_MODEL);
+      break;
+    case "openai":
+      cached = new OpenAIProvider(env.OPENAI_API_KEY as string, env.AI_MODEL);
       break;
     default:
       cached = new MockProvider();

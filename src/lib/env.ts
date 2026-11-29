@@ -75,8 +75,9 @@ const serverSchema = z.object({
   // Provider selection is server-side only. No AI key may ever be exposed
   // through a NEXT_PUBLIC_* variable, which is why none of these appear in the
   // client schema below.
-  AI_PROVIDER: z.enum(["mock", "anthropic", "gemini"]).default("mock"),
+  AI_PROVIDER: z.enum(["mock", "anthropic", "gemini", "openai"]).default("mock"),
   ANTHROPIC_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
   GOOGLE_API_KEY: z.string().optional(),
   /**
    * Optional. Each provider has its own sensible default, so this only needs
@@ -160,6 +161,7 @@ const serverSchema = z.object({
   // finding it when someone presses "generate strategy".
   const required: Record<string, keyof typeof value> = {
     anthropic: "ANTHROPIC_API_KEY",
+    openai: "OPENAI_API_KEY",
     gemini: "GOOGLE_API_KEY",
   };
 

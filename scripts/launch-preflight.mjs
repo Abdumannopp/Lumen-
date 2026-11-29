@@ -46,6 +46,7 @@ if (env.NEXT_PUBLIC_APP_URL && /localhost|127\.0\.0\.1/.test(env.NEXT_PUBLIC_APP
 
 const aiKeyMap = {
   anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
   gemini: "GOOGLE_API_KEY",
 };
 const aiKey = aiKeyMap[env.AI_PROVIDER];

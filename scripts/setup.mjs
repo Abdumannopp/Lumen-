@@ -44,6 +44,10 @@ AI_PROVIDER="mock"
 # AI_PROVIDER="gemini"
 # GOOGLE_API_KEY=""
 #
+# OpenAI — paid. Key: https://platform.openai.com/api-keys
+# AI_PROVIDER="openai"
+# OPENAI_API_KEY=""
+#
 # Anthropic — paid.
 # AI_PROVIDER="anthropic"
 # ANTHROPIC_API_KEY=""
