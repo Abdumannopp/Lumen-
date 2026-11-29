@@ -11,6 +11,10 @@ import {
   Send,
   Sparkles,
   XCircle,
+  BarChart3,
+  HelpCircle,
+  ShieldAlert,
+  Target,
 } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
@@ -37,11 +41,23 @@ export interface ChatMessage {
 
 /** Starter questions, taken from the product specification. */
 const SUGGESTIONS = [
-  "What should I do next?",
-  "Analyze my marketing situation.",
-  "What are my biggest weaknesses?",
-  "What information are we missing?",
+  { text: "What should I do next?", icon: Target },
+  { text: "Analyze my marketing situation.", icon: BarChart3 },
+  { text: "What are my biggest weaknesses?", icon: ShieldAlert },
+  { text: "What information are we missing?", icon: HelpCircle },
 ];
+
+/** The assistant's avatar: a soft tile with the sparkle, as in the concept. */
+function AssistantAvatar() {
+  return (
+    <span
+      aria-hidden="true"
+      className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"
+    >
+      <Sparkles className="size-4" />
+    </span>
+  );
+}
 
 /**
  * Assistant chat.
@@ -105,7 +121,11 @@ export function AssistantChat({
         return;
       }
 
-      const result = await askAssistantAction(projectId, conversationId, trimmed);
+      const result = await askAssistantAction(
+        projectId,
+        conversationId,
+        trimmed,
+      );
 
       setOptimistic(null);
 
@@ -129,33 +149,40 @@ export function AssistantChat({
     <div className="flex min-h-[60vh] flex-col gap-6">
       <div className="flex-1 space-y-6">
         {isEmpty && (
-          <div className="space-y-5 py-8">
-            <div className="space-y-2">
-              <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-secondary text-[color:var(--gradient-from)]">
+          <div className="space-y-6 rounded-3xl border border-border/70 bg-[linear-gradient(120deg,color-mix(in_oklab,var(--secondary)_90%,transparent),color-mix(in_oklab,var(--accent)_75%,transparent))] p-6 sm:p-8">
+            <div className="space-y-3">
+              <span className="grid size-12 place-items-center rounded-2xl bg-surface text-primary shadow-sm">
                 <Sparkles className="size-5" />
               </span>
-              <h2 className="font-display text-lg font-semibold">
+              <h2 className="font-display text-xl font-semibold tracking-[-0.02em]">
                 Ask about this business
               </h2>
               <p className="max-w-lg text-sm leading-relaxed text-muted-foreground">
-                Ask anything. LUMEN picks the right specialist for you — ATLAS for strategy, PULSE
-                for audience, SCOUT for competitors, MUSE for content, ORBIT for campaigns, ASCEND
-                for what to improve. Questions are answered here; anything that would create a
+                Ask anything. LUMEN picks the right specialist for you — ATLAS
+                for strategy, PULSE for audience, SCOUT for competitors, MUSE
+                for content, ORBIT for campaigns, ASCEND for what to improve.
+                Questions are answered here; anything that would create a
                 document is shown to you first.
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {SUGGESTIONS.map((suggestion) => (
-                <button
-                  key={suggestion}
-                  type="button"
-                  onClick={() => submit(suggestion)}
-                  className="rounded-full border border-border bg-secondary/50 px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
-                >
-                  {suggestion}
-                </button>
-              ))}
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {SUGGESTIONS.map((suggestion) => {
+                const Icon = suggestion.icon;
+                return (
+                  <button
+                    key={suggestion.text}
+                    type="button"
+                    onClick={() => submit(suggestion.text)}
+                    className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface px-4 py-3 text-left text-sm font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5"
+                  >
+                    <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                      <Icon className="size-4" />
+                    </span>
+                    {suggestion.text}
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -163,40 +190,51 @@ export function AssistantChat({
         {initialMessages.map((message) =>
           message.role === "USER" ? (
             <div key={message.id} className="flex justify-end">
-              <p className="max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground">
+              <p className="max-w-[85%] rounded-2xl rounded-br-md bg-primary/10 px-4 py-3 text-sm leading-relaxed text-foreground">
                 {message.content}
               </p>
             </div>
           ) : message.structured ? (
-            <AnswerCard key={message.id} answer={message.structured} />
+            <div key={message.id} className="flex items-start gap-3">
+              <AssistantAvatar />
+              <div className="min-w-0 flex-1">
+                <AnswerCard answer={message.structured} />
+              </div>
+            </div>
           ) : (
-            <Card key={message.id}>
-              <CardContent className="p-5">
-                <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">
-                  {message.content}
-                </p>
-              </CardContent>
-            </Card>
+            <div key={message.id} className="flex items-start gap-3">
+              <AssistantAvatar />
+              <Card className="min-w-0 flex-1">
+                <CardContent className="p-5">
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground">
+                    {message.content}
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
           ),
         )}
 
         {optimistic && (
           <div className="flex justify-end">
-            <p className="max-w-[85%] rounded-2xl rounded-br-sm border border-border bg-secondary px-4 py-2.5 text-sm leading-relaxed text-foreground opacity-70">
+            <p className="max-w-[85%] rounded-2xl rounded-br-md bg-primary/10 px-4 py-3 text-sm leading-relaxed text-foreground opacity-70">
               {optimistic}
             </p>
           </div>
         )}
 
         {pending && (
-          <Card>
-            <CardContent className="flex items-center gap-3 p-5">
-              <Loader2 className="size-4 animate-spin text-[color:var(--gradient-from)]" />
-              <p className="text-sm text-muted-foreground">
-                Reading this project&rsquo;s context and thinking it through…
-              </p>
-            </CardContent>
-          </Card>
+          <div className="flex items-start gap-3">
+            <AssistantAvatar />
+            <Card className="min-w-0 flex-1">
+              <CardContent className="flex items-center gap-3 p-5">
+                <Loader2 className="size-4 animate-spin text-[color:var(--gradient-from)]" />
+                <p className="text-sm text-muted-foreground">
+                  Reading this project&rsquo;s context and thinking it through…
+                </p>
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {/* A proposed route. Shown before anything is created, with the agents
@@ -216,7 +254,10 @@ export function AssistantChat({
 
               <ol className="space-y-2">
                 {proposal.steps.map((step, index) => (
-                  <li key={`${step.agent}-${index}`} className="flex items-start gap-3">
+                  <li
+                    key={`${step.agent}-${index}`}
+                    className="flex items-start gap-3"
+                  >
                     <span className="mt-0.5 font-mono text-[0.6875rem] text-muted-foreground tabular-nums">
                       {index + 1}
                     </span>
@@ -247,9 +288,16 @@ export function AssistantChat({
                     setProposal(null);
 
                     startTransition(async () => {
-                      const result = await runRouteAction(projectId, steps, request);
+                      const result = await runRouteAction(
+                        projectId,
+                        steps,
+                        request,
+                      );
                       setOutcomes(result.outcomes ?? null);
-                      if (!result.ok) setError(result.message ?? "Some steps did not finish.");
+                      if (!result.ok)
+                        setError(
+                          result.message ?? "Some steps did not finish.",
+                        );
                       router.refresh();
                     });
                   }}
@@ -265,9 +313,17 @@ export function AssistantChat({
                     setProposal(null);
                     // Answering instead creates nothing.
                     startTransition(async () => {
-                      const result = await askAssistantAction(projectId, conversationId, request);
-                      if (!result.ok) setError(result.message ?? "That did not work.");
-                      if (result.conversationId && result.conversationId !== conversationId) {
+                      const result = await askAssistantAction(
+                        projectId,
+                        conversationId,
+                        request,
+                      );
+                      if (!result.ok)
+                        setError(result.message ?? "That did not work.");
+                      if (
+                        result.conversationId &&
+                        result.conversationId !== conversationId
+                      ) {
                         router.push(`/assistant?c=${result.conversationId}`);
                       } else {
                         router.refresh();
@@ -291,7 +347,10 @@ export function AssistantChat({
               </p>
               <ul className="space-y-2">
                 {outcomes.map((outcome, index) => (
-                  <li key={`${outcome.agent}-${index}`} className="flex items-start gap-2.5">
+                  <li
+                    key={`${outcome.agent}-${index}`}
+                    className="flex items-start gap-2.5"
+                  >
                     {outcome.ok ? (
                       <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                     ) : (
@@ -333,31 +392,37 @@ export function AssistantChat({
         <div ref={endRef} />
       </div>
 
-      <div className="sticky bottom-0 space-y-2 bg-background/85 pt-2 pb-4 backdrop-blur-xl">
-        <Textarea
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={(event) => {
-            // Enter sends; Shift+Enter is a newline, as in every chat app.
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              submit(question);
-            }
-          }}
-          rows={2}
-          maxLength={2000}
-          placeholder="Ask anything about this business…"
-          aria-label="Your question"
-          disabled={pending}
-        />
-        <div className="flex items-center justify-between gap-3">
-          <p className="font-mono text-[0.625rem] tracking-[0.14em] text-muted-foreground uppercase">
-            Enter to send · Shift+Enter for a new line
-          </p>
-          <Button onClick={() => submit(question)} disabled={pending || !question.trim()}>
-            {pending ? <Loader2 className="animate-spin" /> : <Send />}
-            Ask
-          </Button>
+      <div className="sticky bottom-0 bg-background/85 pt-2 pb-4 backdrop-blur-xl">
+        <div className="space-y-2 rounded-3xl border border-border/70 bg-card p-3 shadow-sm focus-within:border-primary/40">
+          <Textarea
+            className="min-h-0 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0"
+            value={question}
+            onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter sends; Shift+Enter is a newline, as in every chat app.
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit(question);
+              }
+            }}
+            rows={2}
+            maxLength={2000}
+            placeholder="Ask anything about this business…"
+            aria-label="Your question"
+            disabled={pending}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <p className="px-2 text-xs text-muted-foreground">
+              Enter to send · Shift+Enter for a new line
+            </p>
+            <Button
+              onClick={() => submit(question)}
+              disabled={pending || !question.trim()}
+            >
+              {pending ? <Loader2 className="animate-spin" /> : <Send />}
+              Ask
+            </Button>
+          </div>
         </div>
       </div>
     </div>
