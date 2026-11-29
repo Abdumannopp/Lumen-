@@ -374,6 +374,14 @@ mismatched and stale signatures.
   brought them back (`e2e-settings.sh` section 12). Still outside the backup on
   purpose: `ai_attempts`, `product_events`, billing and entitlements. Archives
   written before this change have no plans and restoring one still empties them.
+- **CI (stage 6).** `.github/workflows/ci.yml` runs on a PostgreSQL 16 service:
+  audit, lint, typecheck, unit, `db:check-migrations`, `db:deploy` + `db:drift`,
+  build, `audit:production`, every e2e suite via `scripts/run-e2e.sh` (one at a
+  time; a suite with no RESULT line fails the run), then `e2e-dates` under
+  `TZ=America/New_York`. Replicated locally on a database built by `db:deploy`:
+  993 passed / 0 failed, dates 22/0 under New York. The workflow itself has not
+  run on GitHub yet; its first run is the real proof. Test-only secrets in the
+  workflow are not credentials. No deploy job: nothing is deployed from CI.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must
