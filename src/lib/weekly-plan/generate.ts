@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { projectInWorkspace } from "@/lib/auth/dal";
 import { AIError } from "@/lib/ai/errors";
+import { aiRefusalMessage } from "@/lib/usage/refusal";
 import { runAgent } from "@/lib/ai/runtime";
 import { PROMPT_VERSION } from "@/config/weekly-plan";
 import { toDayInput } from "@/lib/date";
@@ -68,6 +69,10 @@ export interface PlanResult {
 }
 
 function aiErrorMessage(error: unknown) {
+  const refusal = aiRefusalMessage(error);
+
+  if (refusal) return refusal;
+
   const retryable = error instanceof AIError ? error.retryable : false;
 
   return retryable

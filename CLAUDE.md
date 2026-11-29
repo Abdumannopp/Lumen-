@@ -348,6 +348,16 @@ mismatched and stale signatures.
   plan reads, and deleting it would delete the product's memory.
 - A plan is written whole or not at all. Nothing touches the database until the
   output has passed the schema and the guardrails.
+- **Every provider request is on a ledger, and a second limit counts money.**
+  `ai_attempts` (migration `20261008_ai_attempts`) gets one row per request to
+  a provider, retries and failures included, with reported/estimated/unpriced
+  cost (`estimateAttemptCost`: cached input, long-context tier, reasoning as
+  output, scheduled price rises such as Gemini on 2027-01-01; an unknown model
+  is NULL, never 0). `src/lib/usage/cost-cap.ts` refuses new AI work once a
+  workspace has cost `AI_COST_CAP_USD` ($1 trial lifetime, $5 per paid window)
+  before any allowance is claimed. It is a soft ceiling (requests in flight
+  finish). Known limits: costs are estimates; live vendor calls untested
+  (no keys); rates older than 60 days show a warning on the usage panel.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must

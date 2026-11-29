@@ -28,6 +28,7 @@ probe() { # probe <scenario>
 
 lumen_session_start "$JAR"
 $PSQL "DELETE FROM projects;" > /dev/null
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
 PID=ai-test-1
 $PSQL "INSERT INTO projects (id,\"workspaceId\",name,industry,country,\"businessStage\",\"primaryGoal\",\"updatedAt\") VALUES ('$PID','$LUMEN_WORKSPACE_ID','AI Testbed','saas','US','SCALING','ACQUISITION',now());" > /dev/null
 
@@ -78,11 +79,46 @@ probe slow > /dev/null
 check   "timeout reason stored" "did not respond within" "$($PSQL "SELECT \"errorMessage\" FROM agent_runs ORDER BY \"startedAt\" DESC LIMIT 1;")"
 checkeq "recorded as TIMED_OUT" "TIMED_OUT" "$($PSQL "SELECT status FROM agent_runs ORDER BY \"startedAt\" DESC LIMIT 1;")"
 
+echo "===== 6b. EVERY PROVIDER REQUEST IS ON THE LEDGER ====="
+# One action can be several requests, and Lumen pays for each. The ledger is what
+# the spending safeguard sums, so a retry or a failure that is not on it is money
+# that cannot be seen.
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+probe ok > /dev/null
+checkeq "a clean run is one ledger row" "1" "$($PSQL "SELECT count(*) FROM ai_attempts;")"
+checkeq "it is SUCCEEDED and priced from reported tokens" "SUCCEEDED|reported" \
+  "$($PSQL "SELECT status||'|'||\"costBasis\" FROM ai_attempts;")"
+checkeq "it carries the token counts" "42" "$($PSQL "SELECT \"promptTokens\" FROM ai_attempts;")"
+checkeq "and is linked to its run" "1" \
+  "$($PSQL "SELECT count(*) FROM ai_attempts a JOIN agent_runs r ON r.id=a.\"agentRunId\";")"
+
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+probe fail-then-ok > /dev/null
+checkeq "two failures and a success are three rows" "FAILED,FAILED,SUCCEEDED" \
+  "$($PSQL "SELECT string_agg(status::text, ',' ORDER BY attempt) FROM ai_attempts;")"
+checkeq "numbered 1,2,3" "1,2,3" "$($PSQL "SELECT string_agg(attempt::text, ',' ORDER BY attempt) FROM ai_attempts;")"
+checkeq "the run cost is the sum of its attempts" "1" \
+  "$($PSQL "SELECT count(*) FROM agent_runs r WHERE r.\"agentType\"='probe' AND r.\"startedAt\" = (SELECT max(\"startedAt\") FROM agent_runs) AND abs(coalesce(r.\"estimatedCostUsd\",-1) - (SELECT coalesce(sum(\"estimatedCostUsd\"),0) FROM ai_attempts)) < 0.000001;")"
+
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+probe always-fail > /dev/null
+checkeq "a run that fails every time still has three rows" "3" "$($PSQL "SELECT count(*) FROM ai_attempts WHERE status='FAILED';")"
+checkeq "a failure with no token counts is an estimate, not zero" "3" \
+  "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"costBasis\"='estimated' AND \"estimatedCostUsd\" IS NOT NULL;")"
+checkeq "the error is kept, truncated" "3" \
+  "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"errorMessage\" IS NOT NULL AND length(\"errorMessage\") <= 500;")"
+
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+probe slow > /dev/null
+checkeq "a timeout is on the ledger as TIMED_OUT" "TIMED_OUT" "$($PSQL "SELECT status FROM ai_attempts ORDER BY attempt LIMIT 1;")"
+
 echo "===== 7. PROJECT SCOPING AND CASCADE ====="
 checkeq "all runs scoped to the project" "0" "$($PSQL "SELECT count(*) FROM agent_runs WHERE \"projectId\" <> '$PID';")"
 RUNS=$($PSQL "SELECT count(*) FROM agent_runs;")
 $PSQL "DELETE FROM projects WHERE id='$PID';" > /dev/null
 checkeq "runs deleted with project" "0" "$($PSQL "SELECT count(*) FROM agent_runs;")"
+checkeq "the ledger outlives the run (cost is never erased)" "0" "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"agentRunId\" IS NOT NULL;")"
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
 
 echo
 echo "===== RESULT: $pass passed, $fail failed (runs recorded: $RUNS) ====="

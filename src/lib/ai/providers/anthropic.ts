@@ -29,7 +29,12 @@ interface AnthropicContentBlock {
 interface AnthropicResponse {
   content?: AnthropicContentBlock[];
   model?: string;
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
   error?: { message?: string };
 }
 
@@ -106,8 +111,16 @@ export class AnthropicProvider implements AIProvider {
     return {
       text,
       usage: {
-        promptTokens: payload.usage?.input_tokens ?? null,
+        // Anthropic's `input_tokens` excludes cache reads and writes; the
+        // total is the sum, so the normalised count includes them.
+        promptTokens:
+          payload.usage?.input_tokens === undefined
+            ? null
+            : payload.usage.input_tokens +
+              (payload.usage.cache_read_input_tokens ?? 0) +
+              (payload.usage.cache_creation_input_tokens ?? 0),
         completionTokens: payload.usage?.output_tokens ?? null,
+        cachedTokens: payload.usage?.cache_read_input_tokens ?? null,
       },
       model: payload.model ?? request.model,
     };

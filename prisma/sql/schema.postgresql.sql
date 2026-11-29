@@ -8,6 +8,7 @@ CREATE TYPE "BusinessStage" AS ENUM ('IDEA', 'PRE_LAUNCH', 'EARLY_TRACTION', 'SC
 CREATE TYPE "PrimaryGoal" AS ENUM ('AWARENESS', 'ACQUISITION', 'ACTIVATION', 'RETENTION', 'REVENUE');
 CREATE TYPE "MembershipRole" AS ENUM ('OWNER', 'MEMBER');
 CREATE TYPE "BusinessModel" AS ENUM ('B2B', 'B2C', 'B2B2C', 'D2C', 'MARKETPLACE', 'SUBSCRIPTION', 'ECOMMERCE', 'SERVICES', 'OTHER');
+CREATE TYPE "AiAttemptStatus" AS ENUM ('SUCCEEDED', 'FAILED', 'TIMED_OUT');
 CREATE TYPE "AgentRunStatus" AS ENUM ('RUNNING', 'SUCCEEDED', 'FAILED', 'TIMED_OUT');
 CREATE TYPE "MessageRole" AS ENUM ('USER', 'ASSISTANT');
 CREATE TYPE "AudienceKind" AS ENUM ('B2B', 'B2C');
@@ -188,6 +189,32 @@ CREATE INDEX IF NOT EXISTS "agent_runs_projectId_startedAt_idx" ON "agent_runs"(
 CREATE INDEX IF NOT EXISTS "agent_runs_workspaceId_startedAt_idx" ON "agent_runs"("workspaceId", "startedAt");
 CREATE INDEX IF NOT EXISTS "agent_runs_agentType_idx" ON "agent_runs"("agentType");
 CREATE INDEX IF NOT EXISTS "agent_runs_status_idx" ON "agent_runs"("status");
+
+CREATE TABLE IF NOT EXISTS "ai_attempts" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "workspaceId" TEXT,
+    "agentRunId" TEXT,
+    "featureKey" TEXT,
+    "provider" TEXT NOT NULL,
+    "model" TEXT NOT NULL,
+    "attempt" INTEGER NOT NULL,
+    "status" "AiAttemptStatus" NOT NULL,
+    "promptTokens" INTEGER,
+    "completionTokens" INTEGER,
+    "reasoningTokens" INTEGER,
+    "cachedTokens" INTEGER,
+    "estimatedCostUsd" DOUBLE PRECISION,
+    "costBasis" TEXT NOT NULL,
+    "latencyMs" INTEGER,
+    "errorMessage" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ai_attempts_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "workspaces"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "ai_attempts_agentRunId_fkey" FOREIGN KEY ("agentRunId") REFERENCES "agent_runs"("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+ALTER TABLE "ai_attempts" ENABLE ROW LEVEL SECURITY;
+
+CREATE INDEX IF NOT EXISTS "ai_attempts_workspaceId_createdAt_idx" ON "ai_attempts"("workspaceId", "createdAt");
+CREATE INDEX IF NOT EXISTS "ai_attempts_agentRunId_idx" ON "ai_attempts"("agentRunId");
 
 CREATE TABLE IF NOT EXISTS "entitlements" (
     "id" TEXT NOT NULL PRIMARY KEY,

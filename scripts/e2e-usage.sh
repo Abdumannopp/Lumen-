@@ -252,6 +252,43 @@ checkeq "runs went with the project" "0" "$($PSQL "SELECT count(*) FROM agent_ru
 checkeq "but the counter did not"    "0" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
 checkeq "and the entitlement stands" "1" "$($PSQL "SELECT count(*) FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
 
+echo "===== 14. THE SPENDING SAFEGUARD ====="
+# The allowance counts actions; this counts money. Rows are seeded straight into
+# the ledger because the mock provider is free and cannot spend a dollar.
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+$PSQL "DELETE FROM audit_events WHERE action='ai.cost_cap_reached';" > /dev/null
+$PSQL "INSERT INTO projects (id,\"workspaceId\",name,industry,country,\"businessStage\",\"primaryGoal\",\"updatedAt\") VALUES ('$PID','$LUMEN_WORKSPACE_ID','Usage Testbed','saas','US','SCALING','ACQUISITION',now()) ON CONFLICT DO NOTHING;" > /dev/null
+$PSQL "INSERT INTO business_profiles (id,\"projectId\",\"productOrService\",\"businessModel\",\"targetCustomers\",\"currentMarketingChannels\",\"monthlyBudgetAmount\",\"lastStep\",\"completedAt\",\"updatedAt\") VALUES ('bp-usage-14','$PID','A harness','SUBSCRIPTION','Teams',ARRAY['seo','email']::TEXT[],0,6,now(),now()) ON CONFLICT DO NOTHING;" > /dev/null
+$PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+$PSQL "DELETE FROM agent_runs;" > /dev/null
+$PSQL "INSERT INTO ai_attempts (id,\"workspaceId\",provider,model,attempt,status,\"estimatedCostUsd\",\"costBasis\") VALUES ('cap-seed-1','$LUMEN_WORKSPACE_ID','gemini','gemini-3.8-flash',1,'SUCCEEDED',0.60,'reported');" > /dev/null
+OUT=$(call "$ID_GEN" "[\"$PID\",{\"guidance\":\"under the cap\"}]")
+checkeq "below the trial cap the action runs" "1" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
+
+$PSQL "INSERT INTO ai_attempts (id,\"workspaceId\",provider,model,attempt,status,\"estimatedCostUsd\",\"costBasis\") VALUES ('cap-seed-2','$LUMEN_WORKSPACE_ID','gemini','gemini-3.8-flash',1,'SUCCEEDED',0.50,'reported');" > /dev/null
+RUNS_BEFORE=$($PSQL "SELECT count(*) FROM agent_runs;")
+OUT=$(call "$ID_GEN" "[\"$PID\",{\"guidance\":\"over the cap\"}]")
+check   "over the cap the person is told why" "spending safeguard" "$OUT"
+checkeq "no run started"                      "$RUNS_BEFORE" "$($PSQL "SELECT count(*) FROM agent_runs;")"
+checkeq "no allowance was claimed"            "1" "$($PSQL "SELECT \"trialUsed\" FROM entitlements WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
+call "$ID_STRAT" "[\"$PID\",null]" > /dev/null
+checkeq "it holds for every feature"          "$RUNS_BEFORE" "$($PSQL "SELECT count(*) FROM agent_runs;")"
+checkeq "the founder is told once, not per click" "1" \
+  "$($PSQL "SELECT count(*) FROM audit_events WHERE action='ai.cost_cap_reached' AND \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
+
+$PSQL "DELETE FROM projects WHERE id='$PID';" > /dev/null
+checkeq "deleting the project does not lift the cap (2 seeded + the one real run)" "3" \
+  "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';")"
+
+# An unpriced attempt has no cost, and no cost is not a free pass nor a refusal.
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+$PSQL "INSERT INTO ai_attempts (id,\"workspaceId\",provider,model,attempt,status,\"costBasis\") VALUES ('cap-seed-3','$LUMEN_WORKSPACE_ID','x','unknown-model',1,'SUCCEEDED','unpriced');" > /dev/null
+checkeq "unpriced attempts store NULL, never 0" "1" \
+  "$($PSQL "SELECT count(*) FROM ai_attempts WHERE \"estimatedCostUsd\" IS NULL;")"
+$PSQL "DELETE FROM ai_attempts;" > /dev/null
+$PSQL "DELETE FROM audit_events WHERE action='ai.cost_cap_reached';" > /dev/null
+$PSQL "UPDATE entitlements SET \"trialUsed\"=0, used=0, \"limit\"=50 WHERE \"workspaceId\"='$LUMEN_WORKSPACE_ID';" > /dev/null
+
 echo
 echo "===== RESULT: $pass passed, $fail failed ====="
 [ "$fail" -eq 0 ]

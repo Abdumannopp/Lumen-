@@ -30,9 +30,21 @@ export interface CompletionRequest {
   providerOptions?: Record<string, unknown>;
 }
 
+/**
+ * What a request used, in the vendor-neutral shape the cost model reads.
+ *
+ * `promptTokens` is the TOTAL input, cached tokens included, and
+ * `completionTokens` the TOTAL output, reasoning tokens included — each
+ * adapter normalises its vendor's own accounting to that (Anthropic reports
+ * cache reads outside `input_tokens`; Gemini reports thinking outside the
+ * candidate tokens). `reasoningTokens` and `cachedTokens` are the parts of
+ * those totals that are billed differently, when the vendor reports them.
+ */
 export interface TokenUsage {
   promptTokens: number | null;
   completionTokens: number | null;
+  reasoningTokens?: number | null;
+  cachedTokens?: number | null;
 }
 
 export interface CompletionResponse {

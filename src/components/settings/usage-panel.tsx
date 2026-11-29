@@ -102,6 +102,28 @@ export function UsagePanel({ usage }: { usage: UsageSummary }) {
           />
         </dl>
 
+        {usage.staleRates.length > 0 && (
+          <p className="text-sm text-warning">
+            Price check due for {usage.staleRates.map((rate) => rate.model).join(", ")}: the rate
+            used for the estimate was last read from the vendor more than 60 days ago.
+          </p>
+        )}
+
+        {usage.cap.spentUsd >= usage.cap.usd && (
+          <p className="text-sm text-destructive">
+            AI generation is paused: this workspace reached the Lumen spending safeguard. Contact
+            support.
+          </p>
+        )}
+
+        {usage.attempts > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {usage.attempts} provider request{usage.attempts === 1 ? "" : "s"} this period
+            {usage.retries > 0 ? `, ${usage.retries} of them retries` : ""}. Retries are not
+            charged to your allowance but are included in the estimated cost.
+          </p>
+        )}
+
         {usage.byFeature.length > 0 && (
           <div className="space-y-3 border-t border-border pt-5">
             <p className="font-mono text-[0.625rem] tracking-[0.16em] text-muted-foreground uppercase">
@@ -121,6 +143,36 @@ export function UsagePanel({ usage }: { usage: UsageSummary }) {
                   <span className="tabular-nums text-muted-foreground">
                     {feature.runs} run{feature.runs === 1 ? "" : "s"} ·{" "}
                     {formatUsd(feature.costUsd)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {usage.recent.length > 0 && (
+          <div className="space-y-3 border-t border-border pt-5">
+            <p className="font-mono text-[0.625rem] tracking-[0.16em] text-muted-foreground uppercase">
+              Recent requests
+            </p>
+            <ul className="space-y-2">
+              {usage.recent.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-baseline justify-between gap-2 text-xs"
+                >
+                  <span>
+                    {row.featureKey ? featureLabel(row.featureKey) : "Unattributed"} ·{" "}
+                    {row.provider}/{row.model}
+                    {row.attempt > 1 ? ` · retry ${row.attempt - 1}` : ""} ·{" "}
+                    {row.status === "SUCCEEDED" ? "ok" : row.status === "TIMED_OUT" ? "timed out" : "failed"}
+                  </span>
+                  <span className="tabular-nums text-muted-foreground">
+                    {row.tokens === null ? "no token count" : `${row.tokens} tokens`} ·{" "}
+                    {row.costUsd === null
+                      ? "unpriced"
+                      : `${formatUsd(row.costUsd)}${row.costBasis === "estimated" ? " (floor)" : ""}`}
+                    {row.latencyMs !== null ? ` · ${row.latencyMs} ms` : ""}
                   </span>
                 </li>
               ))}

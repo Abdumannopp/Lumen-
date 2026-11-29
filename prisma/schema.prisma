@@ -96,6 +96,7 @@ model Workspace {
   settings     Settings?
   weeklyPlans  WeeklyPlan[]
   agentRuns    AgentRun[]
+  aiAttempts   AiAttempt[]
   entitlements Entitlement[]
   subscription Subscription?
 
@@ -310,6 +311,12 @@ model BusinessProfile {
 }
 
 /// Lifecycle of a single agent invocation.
+enum AiAttemptStatus {
+  SUCCEEDED
+  FAILED
+  TIMED_OUT
+}
+
 enum AgentRunStatus {
   RUNNING
   SUCCEEDED
@@ -384,7 +391,57 @@ model AgentRun {
   @@index([workspaceId, startedAt])
   @@index([agentType])
   @@index([status])
+  attemptRecords AiAttempt[]
+
   @@map("agent_runs")
+}
+
+/// One request that left this server for an AI provider.
+///
+/// The customer sees one action however many times it was retried; Lumen pays
+/// for every attempt. This is the ledger of what was actually sent and what it
+/// cost, and the figure the per-workspace spending safeguard reads. It hangs on
+/// the workspace, not the project, so deleting a project cannot reset it.
+model AiAttempt {
+  id          String  @id @default(cuid())
+  workspaceId String?
+  agentRunId  String?
+  featureKey  String?
+
+  provider String
+  model    String
+  /// 1-based position inside the run.
+  attempt Int
+
+  status AiAttemptStatus
+
+  /// Input tokens in total, cached ones included. Null when the provider never
+  /// answered with a count (a timeout, a network drop).
+  promptTokens Int?
+  /// Output tokens in total, reasoning ones included.
+  completionTokens Int?
+  reasoningTokens  Int?
+  cachedTokens     Int?
+
+  /// What this attempt is estimated to have cost. Null only when the model has
+  /// no published rate — never zero for "unknown".
+  estimatedCostUsd Float?
+  /// "reported": from the provider's token counts. "estimated": the prompt
+  /// length stood in for input tokens because no count came back, so output
+  /// cost is missing and this is a floor. "unpriced": no rate for the model.
+  costBasis String
+
+  latencyMs    Int?
+  errorMessage String?
+
+  createdAt DateTime @default(now())
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentRun  AgentRun?  @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([agentRunId])
+  @@map("ai_attempts")
 }
 
 /// What a workspace is allowed to consume, and how much it has.

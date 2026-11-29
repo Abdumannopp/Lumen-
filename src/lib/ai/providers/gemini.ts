@@ -41,7 +41,12 @@ const THINKING_RESERVE_TOKENS = 8000;
 
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+    cachedContentTokenCount?: number;
+  };
   error?: { message?: string; status?: string };
 }
 
@@ -136,7 +141,16 @@ export class GeminiProvider implements AIProvider {
       text,
       usage: {
         promptTokens: payload.usageMetadata?.promptTokenCount ?? null,
-        completionTokens: payload.usageMetadata?.candidatesTokenCount ?? null,
+        // Gemini reports thinking tokens outside `candidatesTokenCount` but
+        // bills them as output (thinking is "included in output price"), so
+        // the normalised output is the sum.
+        completionTokens:
+          payload.usageMetadata?.candidatesTokenCount === undefined
+            ? null
+            : payload.usageMetadata.candidatesTokenCount +
+              (payload.usageMetadata.thoughtsTokenCount ?? 0),
+        reasoningTokens: payload.usageMetadata?.thoughtsTokenCount ?? null,
+        cachedTokens: payload.usageMetadata?.cachedContentTokenCount ?? null,
       },
       model,
     };

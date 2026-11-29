@@ -3,7 +3,9 @@ import "server-only";
 import { db } from "@/lib/db";
 import { requireWorkspace } from "@/lib/auth/dal";
 import { getAllowance, type Allowance } from "@/lib/usage/quota";
-import { LOW_ALLOWANCE_THRESHOLD } from "@/config/usage";
+import { AI_COST_CAP_USD, LOW_ALLOWANCE_THRESHOLD } from "@/config/usage";
+import { workspaceCostSince } from "@/lib/usage/cost-cap";
+import { staleRates, type StaleRate } from "@/lib/usage/pricing";
 
 /**
  * What this workspace has used, and what it cost.
@@ -26,7 +28,28 @@ export interface FeatureUsage {
   unpriced: number;
 }
 
+export interface RecentAttempt {
+  id: string;
+  at: Date;
+  featureKey: string | null;
+  provider: string;
+  model: string;
+  attempt: number;
+  status: "SUCCEEDED" | "FAILED" | "TIMED_OUT";
+  tokens: number | null;
+  costUsd: number | null;
+  costBasis: string;
+  latencyMs: number | null;
+}
+
 export interface UsageSummary {
+  /** Provider requests made, retries included (one action can be several). */
+  attempts: number;
+  retries: number;
+  recent: RecentAttempt[];
+  /** Models in use whose published rate has not been re-checked lately. */
+  staleRates: StaleRate[];
+  cap: { usd: number; spentUsd: number };
   allowance: Allowance;
   /** True once the allowance is nearly gone, so the interface can say so early. */
   low: boolean;
@@ -62,6 +85,23 @@ export async function getUsageSummary(): Promise<UsageSummary> {
     db.agentRun.count({ where: { ...window, estimatedCostUsd: null, status: "SUCCEEDED" } }),
   ]);
 
+  const paid = allowance.plan === "paid";
+  const [attempts, retries, recentRows, models, capSpent] = await Promise.all([
+    db.aiAttempt.count({ where: { workspaceId, createdAt: { gte: allowance.periodStart } } }),
+    db.aiAttempt.count({ where: { workspaceId, createdAt: { gte: allowance.periodStart }, attempt: { gt: 1 } } }),
+    db.aiAttempt.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "desc" },
+      take: 10,
+    }),
+    db.aiAttempt.findMany({
+      where: { workspaceId, createdAt: { gte: allowance.periodStart } },
+      distinct: ["model"],
+      select: { model: true },
+    }),
+    workspaceCostSince(workspaceId, paid ? allowance.periodStart : null),
+  ]);
+
   const unpricedByFeature = await db.agentRun.groupBy({
     by: ["featureKey"],
     where: { ...window, estimatedCostUsd: null, status: "SUCCEEDED" },
@@ -88,6 +128,26 @@ export async function getUsageSummary(): Promise<UsageSummary> {
   const costUsd = byFeature.reduce((sum, row) => sum + row.costUsd, 0);
 
   return {
+    attempts,
+    retries,
+    recent: recentRows.map((row) => ({
+      id: row.id,
+      at: row.createdAt,
+      featureKey: row.featureKey,
+      provider: row.provider,
+      model: row.model,
+      attempt: row.attempt,
+      status: row.status,
+      tokens:
+        row.promptTokens === null && row.completionTokens === null
+          ? null
+          : (row.promptTokens ?? 0) + (row.completionTokens ?? 0),
+      costUsd: row.estimatedCostUsd,
+      costBasis: row.costBasis,
+      latencyMs: row.latencyMs,
+    })),
+    staleRates: staleRates(models.map((row) => row.model)),
+    cap: { usd: paid ? AI_COST_CAP_USD.paid : AI_COST_CAP_USD.trial, spentUsd: capSpent },
     allowance,
     low: allowance.limit > 0 && allowance.remaining / allowance.limit <= LOW_ALLOWANCE_THRESHOLD,
     runs,
