@@ -214,6 +214,21 @@ check  "the steps are shown"   "Regenerate the plan" "$P"
 check  "the expectation is shown" "You will see a real plan" "$P"
 absent "no paid task on the page" "run paid search ads" "$P"
 
+echo "===== 16b. THE PAGE SAYS WHAT EACH TASK IS BASED ON ====="
+# Fact versus assumption: a task with no recorded evidence must say it is an AI
+# suggestion, and one with a link must say it has a source. Evidence is seeded
+# on the first task only, so both labels have to appear.
+FIRST=$($PSQL "SELECT t.id FROM marketing_tasks t JOIN weekly_plans p ON p.id=t.\"planId\" WHERE p.\"projectId\"='$PID' AND p.status='ACTIVE' ORDER BY t.position LIMIT 1;")
+$PSQL "DELETE FROM evidence WHERE \"taskId\" IN (SELECT t.id FROM marketing_tasks t JOIN weekly_plans p ON p.id=t.\"planId\" WHERE p.\"projectId\"='$PID');" > /dev/null
+$PSQL "INSERT INTO evidence (id,\"taskId\",claim,\"sourceUrl\",\"sourceTitle\",confidence) VALUES ('ev-ux-1','$FIRST','Competitors rank for this term','https://example.com/report','Example report','MEDIUM');" > /dev/null
+P=$(curl -s -c $JAR -b $JAR "$BASE/plan")
+check "a sourced task says so"                "Has a source"       "$P"
+check "an unsourced task says it is a suggestion" "AI suggestion"  "$P"
+check "the confidence is in words"            "Medium confidence"  "$P"
+check "the plan summarises how much is sourced" "tasks show what they are based on" "$P"
+check "the empty case says it is an assumption" "an assumption, not a fact" "$P"
+$PSQL "DELETE FROM evidence WHERE id='ev-ux-1';" > /dev/null
+
 echo "===== 17. ANOTHER ACCOUNT CANNOT TOUCH THIS PLAN ====="
 # The task id is the only thing the browser sends, so it is the only thing an
 # attacker has. It must not be enough.

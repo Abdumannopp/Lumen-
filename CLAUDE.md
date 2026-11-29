@@ -382,6 +382,12 @@ mismatched and stale signatures.
   993 passed / 0 failed, dates 22/0 under New York. The workflow itself has not
   run on GitHub yet; its first run is the real proof. Test-only secrets in the
   workflow are not credentials. No deploy job: nothing is deployed from CI.
+- **Provenance on the plan (stage 7).** Every task card says what it rests on:
+  "Has a source" (an evidence row with a link), "Based on your data" (evidence,
+  no link) or "AI suggestion" (no evidence, shown as an assumption, not a fact);
+  the header counts how many are which. Confidence is shown in words. Checked
+  by `e2e-weekly-plan.sh` 16b on server-rendered HTML only, not in a browser.
+  The model's own evidence claims are not independently verified by Lumen.
 - **Every AI call goes through `runAgent`, and that is what makes the limit a
   limit.** It claims allowance before the provider is contacted, records who and
   what for, prices the tokens, and enforces the idempotency key. There must
