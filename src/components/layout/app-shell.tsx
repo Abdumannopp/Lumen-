@@ -32,7 +32,7 @@ export function AppShell({ children, topbarSlot, accountSlot, betaSlot, founder 
         <Separator />
         <div className="flex-1 overflow-y-auto px-3 py-6"><AppNav founder={founder} /></div>
         {betaSlot && <div className="px-6 pt-2 pb-1">{betaSlot}</div>}
-        <div className="px-4 py-4"><div className="rounded-2xl bg-secondary/70 p-3">{accountSlot ?? <p className="text-xs text-muted-foreground">Your workspace is ready to grow.</p>}</div></div>
+        <div className="px-4 py-4"><div className="rounded-2xl border border-border/70 bg-surface p-3 shadow-sm">{accountSlot ?? <p className="text-xs text-muted-foreground">Your workspace is ready to grow.</p>}</div></div>
       </aside>
 
       {drawerOpen && <div className="fixed inset-0 z-50 lg:hidden">
@@ -46,11 +46,11 @@ export function AppShell({ children, topbarSlot, accountSlot, betaSlot, founder 
       </div>}
 
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[16.5rem]">
-        <header className="sticky top-0 z-20 flex h-20 items-center gap-3 border-b border-border/80 bg-background/85 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-20 flex h-20 items-center gap-3 bg-background/80 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen} aria-controls="lumen-mobile-nav"><Menu /></Button>
           <Link href="/overview" className="lg:hidden"><Logo markOnly /></Link>
           <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
-            <div className="flex h-10 max-w-sm flex-1 items-center gap-2 rounded-xl border border-border bg-surface px-3 text-sm text-muted-foreground"><Search className="size-4" />Search your workspace</div>
+            <div className="flex h-10 max-w-md flex-1 items-center gap-2 rounded-xl border border-border/70 bg-muted/60 px-3 text-sm text-muted-foreground"><Search className="size-4" />Search your workspace</div>
           </div>
           <div className="ml-auto flex items-center gap-2">{topbarSlot}</div>
         </header>

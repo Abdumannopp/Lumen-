@@ -4,7 +4,7 @@ import { AuroraBackdrop } from "@/components/brand/aurora-backdrop";
 import { AppShell } from "@/components/layout/app-shell";
 import { ProjectSwitcher } from "@/components/projects/project-switcher";
 import { SignOutForm } from "@/components/auth/sign-out-form";
-import { requireUserOrRedirect } from "@/lib/auth/dal";
+import { requireUserOrRedirect, requireWorkspace } from "@/lib/auth/dal";
 import { BetaBar } from "@/components/beta/beta-bar";
 import { getServerEnv } from "@/lib/env";
 import { isFounderEmail } from "@/lib/beta/invites";
@@ -27,7 +27,11 @@ export const metadata: Metadata = { robots: { index: false, follow: false }, };
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUserOrRedirect();
 
-  const [projects, activeProject] = await Promise.all([listProjects(), getActiveProject()]);
+  const [projects, activeProject, workspace] = await Promise.all([
+    listProjects(),
+    getActiveProject(),
+    requireWorkspace(),
+  ]);
 
   return (
     <>
@@ -39,7 +43,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             activeProjectId={activeProject?.id ?? null}
           />
         }
-        accountSlot={<SignOutForm email={user.email} />}
+        accountSlot={<SignOutForm email={user.email} role={workspace.role} />}
         betaSlot={<BetaBar supportEmail={getServerEnv().SUPPORT_EMAIL} />}
         founder={isFounderEmail(user.email)}
       >
