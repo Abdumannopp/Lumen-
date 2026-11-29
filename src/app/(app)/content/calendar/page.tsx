@@ -5,6 +5,7 @@ import { Layers } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
 import { ContentCalendar } from "@/components/content/content-calendar";
 import { PlanGenerator } from "@/components/content/plan-generator";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,10 @@ export const metadata: Metadata = {
 };
 
 export default async function ContentCalendarPage() {
-  const [project, counts] = await Promise.all([getActiveProject(), countProjects()]);
+  const [project, counts] = await Promise.all([
+    getActiveProject(),
+    countProjects(),
+  ]);
 
   if (counts.total === 0) redirect("/onboarding");
 
@@ -48,6 +52,15 @@ export default async function ContentCalendarPage() {
 
   const profileComplete = context?.completion.isComplete ?? false;
 
+  const scheduledItems = items.filter(
+    (item) => item.scheduledAt && item.status !== "PUBLISHED",
+  ).length;
+  const publishedItems = items.filter(
+    (item) => item.status === "PUBLISHED",
+  ).length;
+  const unscheduledItems = items.filter(
+    (item) => !item.scheduledAt && item.status !== "PUBLISHED",
+  ).length;
   return (
     <div className="mx-auto max-w-5xl space-y-8">
       <PageHeader
@@ -62,6 +75,17 @@ export default async function ContentCalendarPage() {
             {profileComplete && <PlanGenerator projectId={project.id} />}
           </div>
         }
+      />
+
+      <SummaryBand
+        eyebrow="Publishing overview"
+        headline="Plan your publishing rhythm."
+        description="What is dated, what has gone out, and what still needs a day."
+        stats={[
+          { label: "Scheduled", value: scheduledItems },
+          { label: "Published", value: publishedItems },
+          { label: "Not yet dated", value: unscheduledItems },
+        ]}
       />
 
       <ContentCalendar projectId={project.id} items={items} />

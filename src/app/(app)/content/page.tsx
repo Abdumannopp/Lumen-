@@ -5,6 +5,7 @@ import { Layers, PenLine } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
 import { ContentWorkspace } from "@/components/content/content-workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,10 @@ export const metadata: Metadata = {
  * surfaced as a note rather than a block.
  */
 export default async function ContentPage() {
-  const [project, counts] = await Promise.all([getActiveProject(), countProjects()]);
+  const [project, counts] = await Promise.all([
+    getActiveProject(),
+    countProjects(),
+  ]);
 
   if (counts.total === 0) redirect("/onboarding");
 
@@ -56,20 +60,42 @@ export default async function ContentPage() {
   const profileComplete = context?.completion.isComplete ?? false;
   const hasBrandVoice = (context?.business.brandVoice.length ?? 0) > 0;
 
+  const contentInProgress = items.filter(
+    (item) => item.status === "IDEA" || item.status === "DRAFT",
+  ).length;
+  const contentReady = items.filter(
+    (item) => item.status === "APPROVED" || item.status === "SCHEDULED",
+  ).length;
+  const contentPublished = items.filter(
+    (item) => item.status === "PUBLISHED",
+  ).length;
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-5xl space-y-8">
       <PageHeader
         eyebrow={project.name}
         title="Content"
         description="Ideas, hooks, posts and scripts for this business."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {!profileComplete && <Badge variant="warning">Profile incomplete</Badge>}
+            {!profileComplete && (
+              <Badge variant="warning">Profile incomplete</Badge>
+            )}
             <Button asChild variant="outline">
               <Link href="/content/calendar">Calendar</Link>
             </Button>
           </div>
         }
+      />
+
+      <SummaryBand
+        eyebrow="Content studio"
+        headline="Turn ideas into a steady rhythm."
+        description="Every piece moves from idea to draft to approved, scheduled and published."
+        stats={[
+          { label: "Ideas & drafts", value: contentInProgress },
+          { label: "Ready", value: contentReady },
+          { label: "Published", value: contentPublished },
+        ]}
       />
 
       {!profileComplete && (
@@ -79,7 +105,9 @@ export default async function ContentPage() {
           description="MUSE writes from what it knows about this business and its audience. Without that it would produce content that fits any company. You can still add pieces by hand."
           action={
             <Button asChild>
-              <Link href={`/projects/${project.id}/onboarding`}>Complete the profile</Link>
+              <Link href={`/projects/${project.id}/onboarding`}>
+                Complete the profile
+              </Link>
             </Button>
           }
         />
@@ -87,7 +115,8 @@ export default async function ContentPage() {
 
       {profileComplete && !hasBrandVoice && (
         <p className="rounded-xl border border-dashed border-border px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-          No brand voice is recorded, so MUSE will write plainly rather than invent a personality.{" "}
+          No brand voice is recorded, so MUSE will write plainly rather than
+          invent a personality.{" "}
           <Link
             href={`/projects/${project.id}/onboarding`}
             className="rounded-md text-[color:var(--gradient-from)] underline-offset-4 hover:underline"
@@ -98,7 +127,11 @@ export default async function ContentPage() {
         </p>
       )}
 
-      <ContentWorkspace projectId={project.id} items={items} canGenerate={profileComplete} />
+      <ContentWorkspace
+        projectId={project.id}
+        items={items}
+        canGenerate={profileComplete}
+      />
     </div>
   );
 }

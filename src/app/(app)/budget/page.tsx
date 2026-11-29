@@ -5,6 +5,8 @@ import { Layers } from "lucide-react";
 
 import { EmptyState } from "@/components/feedback/empty-state";
 import { PageHeader } from "@/components/layout/page-header";
+import { SummaryBand } from "@/components/layout/summary-band";
+import { formatMoney } from "@/lib/analytics/metrics";
 import { BudgetPlanner } from "@/components/budget/budget-planner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +23,10 @@ export const metadata: Metadata = {
 
 /** Marketing budget planner. Allocation always equals the total. */
 export default async function BudgetPage() {
-  const [project, counts] = await Promise.all([getActiveProject(), countProjects()]);
+  const [project, counts] = await Promise.all([
+    getActiveProject(),
+    countProjects(),
+  ]);
 
   if (counts.total === 0) redirect("/onboarding");
 
@@ -49,21 +54,47 @@ export default async function BudgetPage() {
   ]);
 
   const profileComplete = context?.completion.isComplete ?? false;
-  const goal = context ? PRIMARY_GOAL_SHORT[context.business.primaryGoal] : "Acquisition";
+  const goal = context
+    ? PRIMARY_GOAL_SHORT[context.business.primaryGoal]
+    : "Acquisition";
 
+  const latestPlan = plans[0] ?? null;
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="mx-auto max-w-5xl space-y-8">
       <PageHeader
         eyebrow={project.name}
         title="Budget"
         description="Where the money goes, why, and what could go wrong."
-        actions={!profileComplete ? <Badge variant="warning">Profile incomplete</Badge> : null}
+        actions={
+          !profileComplete ? (
+            <Badge variant="warning">Profile incomplete</Badge>
+          ) : null
+        }
+      />
+
+      <SummaryBand
+        eyebrow="Budget overview"
+        headline="Spend with intent."
+        description="Planned spend by channel. Lumen never moves money; these are your plans."
+        stats={[
+          { label: "Plans", value: plans.length },
+          {
+            label: "Latest total",
+            value: latestPlan
+              ? formatMoney(latestPlan.total, latestPlan.currency)
+              : "—",
+          },
+          {
+            label: "Channels",
+            value: latestPlan ? latestPlan.lines.length : 0,
+          },
+        ]}
       />
 
       <p className="rounded-xl border border-dashed border-border px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-        LUMEN never promises a return. A suggested allocation explains what each channel is for
-        and what the risk of spending there is — the outcome depends on execution and on things
-        no planner can see.
+        LUMEN never promises a return. A suggested allocation explains what each
+        channel is for and what the risk of spending there is — the outcome
+        depends on execution and on things no planner can see.
       </p>
 
       <BudgetPlanner
