@@ -29,7 +29,7 @@ export function getProvider(): AIProvider {
     case "anthropic":
       cached = new AnthropicProvider(
         env.ANTHROPIC_API_KEY as string,
-        env.AI_MODEL ?? "claude-sonnet-5",
+        env.AI_MODEL ?? "claude-haiku-5-5",
       );
       break;
     case "gemini":

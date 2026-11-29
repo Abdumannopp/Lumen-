@@ -58,7 +58,9 @@ export class AnthropicProvider implements AIProvider {
         body: JSON.stringify({
           model: request.model,
           max_tokens: request.maxTokens,
-          temperature: request.temperature,
+          // No `temperature`: current Claude models (Sonnet 5, Haiku 5.5 and
+          // later) reject sampling parameters with a 400. Agents still set one
+          // for the providers that accept it.
           system: request.system,
           messages: request.messages.map((message) => ({
             role: message.role,

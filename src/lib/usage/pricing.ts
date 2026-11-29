@@ -39,6 +39,14 @@ export const MODEL_RATES: Record<string, ModelRate> = {
     checkedOn: "2026-08-24",
     source: "platform.claude.com",
   },
+  // Prompts up to 100K tokens; longer prompts are billed at $0.50 / $2.50,
+  // which this flat table does not model, so those runs read low.
+  "claude-haiku-5-5": {
+    inputPerMTok: 0.1,
+    outputPerMTok: 0.5,
+    checkedOn: "2026-11-03",
+    source: "platform.claude.com",
+  },
   "claude-haiku-4.5": {
     inputPerMTok: 1,
     outputPerMTok: 5,
