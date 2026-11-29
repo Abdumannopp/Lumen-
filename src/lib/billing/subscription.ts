@@ -70,6 +70,29 @@ const HANDLED = new Set([
   "subscription.canceled",
 ]);
 
+/**
+ * Whether Lumen's price rule refuses an event, and why (null = allowed).
+ * Pure so the rule can be read, and tested, on its own.
+ */
+export function decidePrice(
+  configuredPriceId: string | undefined,
+  eventPriceId: string | null,
+  status: SubscriptionStatus,
+): string | null {
+  const grantsPaid = PAID_STATUSES.includes(status);
+
+  if (eventPriceId && configuredPriceId && eventPriceId !== configuredPriceId) {
+    return "Subscription is for a price this deployment does not sell.";
+  }
+
+  if (grantsPaid) {
+    if (!configuredPriceId) return "No PADDLE_PRICE_ID is configured, so no paid plan can be granted.";
+    if (!eventPriceId) return "The event names no price, so it is not treated as Lumen's plan.";
+  }
+
+  return null;
+}
+
 export interface ApplyResult {
   status: "PROCESSED" | "IGNORED" | "FAILED";
   result: string;
@@ -219,25 +242,23 @@ export async function applyPaddleEvent(event: PaddleEvent): Promise<ApplyResult>
   const env = getServerEnv();
 
   // A Paddle seller account can sell more than one product, and every one of
-  // them is delivered to this endpoint with a valid signature. Only the price
-  // this deployment sells may grant Lumen's paid allowance; anything else would
-  // let a cheaper unrelated purchase unlock the plan. Non-paid transitions
-  // (cancel, pause, past due) are still applied so access can only shrink.
-  if (
-    env.PADDLE_PRICE_ID &&
-    eventPriceId &&
-    eventPriceId !== env.PADDLE_PRICE_ID &&
-    PAID_STATUSES.includes(status)
-  ) {
-    logger.warn("Paddle webhook for an unexpected price ignored", {
+  // them is delivered to this endpoint with a valid signature. The price is
+  // what says an event is about Lumen's plan:
+  //
+  //   - an event naming any other price is ignored, whatever its status;
+  //   - paid access (ACTIVE / TRIALING / PAST_DUE) needs the event to name
+  //     exactly PADDLE_PRICE_ID. A missing price is not assumed to be ours, and
+  //     a deployment with no PADDLE_PRICE_ID grants nothing paid at all;
+  //   - non-paid transitions (cancel, pause) without a price are still applied
+  //     so access can only shrink.
+  const priceDecision = decidePrice(env.PADDLE_PRICE_ID, eventPriceId, status);
+  if (priceDecision) {
+    logger.warn("Paddle webhook refused by the price rule", {
       eventType: event.event_type,
       priceId: eventPriceId,
+      reason: priceDecision,
     });
-    return {
-      status: "IGNORED",
-      result: "Subscription is for a price this deployment does not sell.",
-      workspaceId,
-    };
+    return { status: "IGNORED", result: priceDecision, workspaceId };
   }
 
   const transactionResult = await db.$transaction(async (tx) => {

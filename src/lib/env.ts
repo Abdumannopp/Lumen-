@@ -188,21 +188,19 @@ const serverSchema = z.object({
   }
 
   /**
-   * Checkout needs both halves or neither.
+   * A client token with no price does not know what to sell.
    *
-   * A price with no client token cannot open a checkout; a client token with no
-   * price does not know what to sell. Half-configured billing fails at the
-   * moment a customer presses Subscribe, which is the worst possible moment to
-   * find out.
+   * A price with no client token is allowed: checkout stays unavailable (the
+   * Plan panel says so), but the webhook still knows which price is Lumen's.
+   * That is what lets a deployment, and the billing e2e suite, run the
+   * entitlement rules without opening a checkout. Paid access is never granted
+   * without PADDLE_PRICE_ID (see applyPaddleEvent).
    */
-  const checkout = [value.PADDLE_PRICE_ID, value.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN];
-
-  if (checkout.some(Boolean) && !checkout.every(Boolean)) {
+  if (value.NEXT_PUBLIC_PADDLE_CLIENT_TOKEN && !value.PADDLE_PRICE_ID) {
     ctx.addIssue({
       code: "custom",
       path: ["PADDLE_PRICE_ID"],
-      message:
-        "Checkout needs both PADDLE_PRICE_ID and NEXT_PUBLIC_PADDLE_CLIENT_TOKEN, or neither.",
+      message: "NEXT_PUBLIC_PADDLE_CLIENT_TOKEN needs PADDLE_PRICE_ID: the checkout would not know what to sell.",
     });
   }
 

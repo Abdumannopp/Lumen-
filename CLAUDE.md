@@ -99,9 +99,11 @@ The `.env` the suites expect, besides `DATABASE_URL`:
 - `FOUNDER_EMAILS` set to an address that is **not** `suite@lumen.test` —
   `e2e-beta.sh` asserts the suite account is not a founder
 - `PADDLE_NOTIFICATION_SECRET` set (`e2e-billing.sh` signs events with it)
-- `PADDLE_PRICE_ID` and `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` **unset** — the
-  billing suite asserts "checkout not configured". They must be set together
-  or not at all; `src/lib/env.ts` refuses to boot with only one.
+- `PADDLE_PRICE_ID="pri_lumen_test"` set (the billing suite's events name that
+  price, and no paid plan is granted without it) and
+  `NEXT_PUBLIC_PADDLE_CLIENT_TOKEN` **unset** — the billing suite asserts
+  "checkout not configured". A client token without a price is refused at
+  boot; a price without a token is allowed (webhook-only).
 
 Start the server (`npm start`) only after `npm run build`, on a database made
 by `npm run setup` or `npm run db:deploy`.
@@ -374,9 +376,12 @@ mismatched and stale signatures.
   applying, not after.
 - A verified signature proves the event came from Paddle, not that it is for
   *this* product: a seller account can sell other things to the same endpoint.
-  When `PADDLE_PRICE_ID` is set, `applyPaddleEvent` ignores any paid-status
-  event whose price is a different one (cancel/pause/past-due still apply, so
-  access can only shrink). The webhook body is read as a stream with a 1 MB cap.
+  `decidePrice` (`src/lib/billing/subscription.ts`): an event naming any price
+  other than `PADDLE_PRICE_ID` is ignored; a paid status (active, trialing,
+  past due) is granted only when the event names exactly that price — a
+  missing price is never assumed to be ours, and with no `PADDLE_PRICE_ID`
+  configured nothing paid is granted. A cancel or pause that names no price
+  still applies, so access can only shrink. The webhook body is read as a stream with a 1 MB cap.
 - Billing's entire effect on the product is one number: `Entitlement.limit`.
   Nothing else knows billing exists. Keep it that way.
 - Once a subscription id is known, our own record decides whose it is —
